@@ -42,7 +42,7 @@ main(int argc, char **argv)
 		if (flags == {{ PREFIX }}_PR_YAML) {
 			printf("---\n");
 		}
-		if ({{ record.name }}_fpr(stdout, &obj, flags) < 0) {
+		if ({{ record.name }}_fpr(stdout, &obj, {% if record | counted %}sizeof(obj), {% endif %}flags) < 0) {
 			return 1;
 		}
 	}

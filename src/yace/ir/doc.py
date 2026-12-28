@@ -21,8 +21,14 @@ PARAM_TAGS = ("param", "recparam", "arrparam")
 # Inline commands naming the parameter of a size, length or count: @len_at{n}
 REFERENCES = ("nbytes_at", "len_at", "nwritten_at")
 REFERENCE = re.compile(r"\s*[@\\](%s)\{([^}]*)\}" % "|".join(REFERENCES))
-# A command of REFERENCES, also one without the parameter in braces
-MARKER = re.compile(r"[@\\](%s)\b(?:\{([^}]*)\})?" % "|".join(REFERENCES))
+# Inline commands of a flexible array member: the member holding its length, or the
+# index of its last entry, and the record its bytes are entries of
+MEMBER_COMMANDS = ("len_at", "last_at", "entry")
+MEMBER_COMMAND = re.compile(r"\s*[@\\](%s)\{([^}]*)\}" % "|".join(MEMBER_COMMANDS))
+
+INLINE = tuple(dict.fromkeys(REFERENCES + MEMBER_COMMANDS))
+# A command of INLINE, also one without the name in braces
+MARKER = re.compile(r"[@\\](%s)\b(?:\{([^}]*)\})?" % "|".join(INLINE))
 
 # A tag of a member of a record, read anywhere in its comment and not kept in the text
 RESERVED = re.compile(r"(?:^|\s+)[@\\]reserved(?=\s|$)")
@@ -134,7 +140,7 @@ def parse(raw) -> Doc:
     text, reserved = RESERVED.subn("", strip_markers(raw))
     for line in text.splitlines():
         match = TAG.match(line.strip())
-        if match and match.group(1) in REFERENCES:
+        if match and match.group(1) in INLINE:
             # A wrapped line of the tag before, or else a line of a paragraph
             match = None
         if match:
@@ -178,7 +184,7 @@ def parse(raw) -> Doc:
             found = dict(doc.references.get(name, {}))
             for marker in MARKER.finditer(text):
                 command, named = marker.group(1), marker.group(2)
-                if named is None:
+                if named is None or command not in REFERENCES:
                     doc.stray.append(marker.group(0))
                 elif command in found:
                     doc.repeated.append((name, command))
@@ -208,3 +214,23 @@ def parse(raw) -> Doc:
         doc.stray += [marker.group(0) for marker in MARKER.finditer(text)]
 
     return doc
+
+
+def member(doc: Doc) -> Tuple[Doc, Dict[str, str]]:
+    """'doc', of a member of a record, without the first of each of
+    :data:`MEMBER_COMMANDS` in it, and what those name, by command"""
+
+    found: Dict[str, str] = {}
+
+    def take(match) -> str:
+        command, named = match.group(1), match.group(2)
+        if command in found:
+            return match.group(0)
+        found[command] = named.strip()
+        doc.stray.remove(match.group(0).strip())
+        return ""
+
+    doc = doc.model_copy(deep=True)
+    doc.brief = MEMBER_COMMAND.sub(take, doc.brief).strip()
+    doc.description = MEMBER_COMMAND.sub(take, doc.description).strip()
+    return doc, found

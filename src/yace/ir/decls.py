@@ -103,6 +103,12 @@ class Field(Node):
     bits: Optional[int] = None  # the width of a bit-field
     offset: Optional[int] = None  # in bits, from the start of the record
     masks: List[Mask] = []  # the named parts of an integer field, by bit
+    # Of a flexible array: the member holding its number of entries, or, where 'last' is
+    # set, the index of its last entry; and the record that its bytes are entries of,
+    # each as long as the entry itself says
+    length: Optional[str] = None
+    last: bool = False
+    entry: Optional[str] = None
     reserved: bool = False  # documented @reserved: laid out, but not printed
     doc: Doc = Doc()
 
@@ -216,3 +222,10 @@ Entity = Annotated[
 ]
 
 RECORDS = (Struct, Union)
+
+
+def counted(record) -> Optional[Field]:
+    """The flexible array that ends 'record', where a member holds its length"""
+
+    last = record.fields[-1] if record.fields else None
+    return last if last is not None and last.length else None

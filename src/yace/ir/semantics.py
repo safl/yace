@@ -67,7 +67,18 @@ comment of the function:
   its types, which may be outside the C subset, such as the ``FILE *`` of a
   printer. The tag takes no text.
 
-One tag is of a member of a record, not of a function:
+These are of a member of a record, not of a function:
+
+``@len_at{member}``, ``@last_at{member}``
+  In the comment of a flexible array member: the unsigned integer ``member`` of
+  the same record holds the array's length, or the index of its last entry,
+  which is what the NVMe specifications call a 0's based value.
+
+``@entry{struct name}``
+  In the comment of a flexible array of ``uint8_t`` with a length: the bytes
+  are entries of the packed struct ``name``, defined before the record. Where
+  that struct ends in an array with a length of its own, each entry is as long
+  as the entry says, which ISO C has no declaration for.
 
 ``@reserved``
   The member is reserved. It keeps its place in the layout and its accessors,
@@ -162,6 +173,7 @@ class Semantics(object):
         self.inlines = set(inlines)
         self.typedefs = {e.name: e for e in entities if isinstance(e, decls.Typedef)}
         self.records = {e.name: e for e in entities if isinstance(e, decls.RECORDS)}
+        self.earlier: Dict[str, object] = {}  # the records checked so far, by name
 
     def renamed_record(self, typ) -> bool:
         """Whether 'typ' reaches a record only through a typedef of another name,
@@ -436,8 +448,62 @@ class Semantics(object):
             if isinstance(entity, decls.Typedef):
                 self.typedef(entity, cursors.get(entity.name))
             self.misplaced(entity, cursors.get(getattr(entity, "name", "")))
+            if isinstance(entity, decls.RECORDS):
+                self.entries(entity, cursors.get(entity.name))
+                self.earlier[entity.name] = entity
         self.lifecycle(cursors)
         self.buffers(cursors)
+
+    def entries(self, record, cursor):
+        """Check @len_at, @last_at and @entry of the members of 'record', and
+        drop those that do not fit"""
+
+        for field in record.fields:
+            if field.length is None and field.entry is None:
+                continue
+            problem = self.uncounted(record, field)
+            if problem:
+                self.report(
+                    "annotation", f"'{record.name}.{field.name}' {problem}", cursor
+                )
+                field.length, field.last, field.entry = None, False, None
+
+    def uncounted(self, record, field) -> Optional[str]:
+        """Why the tags of the member 'field' do not fit, or None; an @entry
+        that fits is left as the name of its record"""
+
+        if not isinstance(field.typ, types.Array) or field.typ.length is not None:
+            return "has @len_at, @last_at or @entry, but is no flexible array"
+        if field.length is None:
+            return "has @entry, but neither @len_at nor @last_at"
+        tag = "@last_at" if field.last else "@len_at"
+        length = next((f for f in record.fields if f.name == field.length), None)
+        if length is None:
+            return f"has {tag}, which names '{field.length}', no member of the record"
+        if length.bits is not None or not is_integer(length.typ, UNSIGNED):
+            return f"has {tag}, but '{length.name}' is not an unsigned integer"
+        if field.entry is None:
+            return None
+
+        name = field.entry.removeprefix("struct ").strip()
+        entry = self.earlier.get(name)
+        if not isinstance(entry, decls.Struct) or not entry.fields:
+            return f"has @entry, but '{field.entry}' is no struct defined before it"
+        elem = field.typ.of
+        if not isinstance(elem, types.Builtin) or elem.name != "uint8_t":
+            return "has @entry, but is not an array of uint8_t"
+        if entry.align != 1:
+            return (
+                f"has @entry, but '{name}' is not packed, so an entry may be misaligned"
+            )
+        array = decls.counted(entry)
+        last = entry.fields[-1].typ
+        if array is None and isinstance(last, types.Array) and last.length is None:
+            return f"has @entry, but the flexible array of '{name}' has no length"
+        if array is not None and array.entry:
+            return f"has @entry, but the entries of '{name}' have an @entry too"
+        field.entry = name
+        return None
 
     def misplaced(self, entity, cursor):
         """Report each @arrparam, @recparam and reference in the comments of 'entity',

@@ -39,10 +39,12 @@ RULES = {
         " does not agree is not linked to the field"
     ),
     "flexible-array": (
-        "A flexible array member has no length to bind; use a pointer and a"
-        " length. A record with one is allowed in no array and no struct, as ISO"
-        " C requires; a flexible array of them is left out where that keeps the"
-        " layout, and otherwise the record holding it is skipped"
+        "A flexible array member says in its doc which member of the record holds"
+        " its length, @len_at{member}, or the index of its last entry,"
+        " @last_at{member}; otherwise, it has no length to bind. A record"
+        " with one is allowed in no array and no struct, as ISO C requires; a"
+        " flexible array of them is left out where that keeps the layout, and"
+        " otherwise the record holding it is skipped"
     ),
     "attribute": (
         "Attributes other than packed, such as aligned, change the layout in"
@@ -117,7 +119,8 @@ RULES = {
     "annotation": (
         "The documentation says what C cannot: @param[in], [out] or [in,out],"
         " @recparam, @arrparam, @nullable, @errno, @destroys, @lifetime and"
-        " @nobind of a function, and @reserved of a member of a record; each"
+        " @nobind of a function, and @reserved, @len_at, @last_at and"
+        " @entry of a member of a record; each"
         " must name what exists and fits"
     ),
     "handle-lifecycle": (

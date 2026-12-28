@@ -187,6 +187,7 @@ class CAPI(Target):
             unsized=cgen.unsized,
             pointer_type=cgen.pointer_type,
             tag=cgen.tag,
+            counted=decls.counted,
         )
         return env
 
@@ -218,6 +219,7 @@ class CAPI(Target):
             "typedefs": [e for e in entities if isinstance(e, decls.Typedef)],
             "functions": [e for e in entities if isinstance(e, decls.Function)],
             "printer": printer,
+            "variable": cgen.variable(model),
             "helpers": printer.helpers(cgen.ordered_records(model)),
             # The header form of capi_pp makes the printers static inline
             "header_form": False,

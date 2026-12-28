@@ -210,7 +210,7 @@ def tag(record) -> str:
 # Every helper; the header form of capi_pp defines all of them
 HELPERS = frozenset(
     "key eol null bool int uint float ptr strn str nest list list_end bits part"
-    " bits_end".split()
+    " bits_end fit".split()
 )
 
 # The helpers that each helper calls, so that only the helpers used are generated
@@ -319,6 +319,11 @@ class Printer(object):
             if typ.name not in self.records:
                 return call("null")
             nest = call("nest")
+            counted = decls.counted(self.records[typ.name])
+
+            def size(of: str) -> str:
+                return f", sizeof({of})" if counted else ""
+
             if packed:
                 local = f"v{depth}"
                 return [
@@ -326,10 +331,12 @@ class Printer(object):
                     f"\tconst {typ.tag} {typ.name} {local} = {expr};",
                     "",
                     "\t" + nest[0],
-                    f"\twrtn += yace_pp_rec_{typ.name}({pp}, &{local});",
+                    f"\twrtn += yace_pp_rec_{typ.name}({pp}, &{local}{size(local)});",
                     "}",
                 ]
-            return nest + [f"wrtn += yace_pp_rec_{typ.name}({pp}, &{expr});"]
+            return nest + [
+                f"wrtn += yace_pp_rec_{typ.name}({pp}, &{expr}{size(expr)});"
+            ]
 
         return call("null")
 
@@ -337,12 +344,17 @@ class Printer(object):
         """The statements printing the named fields of 'record', at 'obj'"""
 
         named = [f for f in record.fields if f.printed]
+        counted = decls.counted(record)
+        unused = ["(void)nbytes;"] if counted and not counted.printed else []
         if not named:
-            return ["(void)obj;"]
+            return ["(void)obj;"] + unused
 
-        lines: List[str] = []
+        lines: List[str] = unused
         for field in named:
             key, expr = f'"{field.name}"', f"obj->{field.name}"
+            if field is counted:
+                lines += self.entries(record, field)
+                continue
             if not field.masks:
                 lines += self.value(field.typ, key, expr, packed=record.packed)
                 continue
@@ -353,6 +365,65 @@ class Printer(object):
             lines.append("wrtn += yace_pp_bits_end(&pp);")
         return lines
 
+    def entries(self, record, field) -> List[str]:
+        """The statements printing the entries of the flexible array 'field':
+        as many as its length says and as 'nbytes', the size of the record
+        with its entries, has room for"""
+
+        key, expr = f'"{field.name}"', f"obj->{field.name}"
+        room = f"nbytes - offsetof({tag(record)} {record.name}, {field.name})"
+        if field.entry:
+            entry = self.records[field.entry]
+            spelled = f"{tag(entry)} {entry.name}"
+            counted = decls.counted(entry)
+            size = (
+                f"yace_pp_len_{entry.name}(entry, room)"
+                if counted
+                else "sizeof(*entry)"
+            )
+            most = "<=" if field.last else "<"
+            return [
+                "{",
+                "\tstruct yace_pp l0;",
+                f"\tconst uint8_t *at = {expr};",
+                f"\tsize_t room = {room};",
+                "",
+                f"\twrtn += yace_pp_list(&pp, &l0, {key});",
+                f"\tfor (uintmax_t i0 = 0; i0 {most} obj->{field.length} &&"
+                f" room >= sizeof({spelled}); ++i0) {{",
+                f"\t\tconst {spelled} *entry = (const {spelled} *)at;",
+                f"\t\tconst size_t size = {size};",
+                "",
+                "\t\twrtn += yace_pp_nest(&l0, NULL);",
+                f"\t\twrtn += yace_pp_rec_{entry.name}(l0, entry"
+                f"{', size' if counted else ''});",
+                "\t\tat += size;",
+                "\t\troom -= size;",
+                "\t}",
+                "\twrtn += yace_pp_list_end(&pp);",
+                "}",
+            ]
+        fit = (
+            f"yace_pp_fit(obj->{field.length}, {int(field.last)}, {room},"
+            f" sizeof({expr}[0]))"
+        )
+        elem = self.resolve(field.typ.of)
+        if isinstance(elem, types.Builtin) and elem.name == "char":
+            return [f"wrtn += yace_pp_strn(&pp, {key}, {expr}, {fit});"]
+        value = self.value(elem, "NULL", f"{expr}[i0]", "l0", 1, record.packed)
+        return [
+            "{",
+            "\tstruct yace_pp l0;",
+            f"\tconst size_t n0 = {fit};",
+            "",
+            f"\twrtn += yace_pp_list(&pp, &l0, {key});",
+            "\tfor (size_t i0 = 0; i0 < n0; ++i0) {",
+            *["\t\t" + line if line else line for line in value],
+            "\t}",
+            "\twrtn += yace_pp_list_end(&pp);",
+            "}",
+        ]
+
     def helpers(self, records) -> set:
         """The helpers the printers of 'records' call; clang warns of an unused
         static function, also an inline one"""
@@ -360,10 +431,19 @@ class Printer(object):
         text = "\n".join("\n".join(self.body(r)) for r in records)
         found = set(re.findall(r"\byace_pp_(\w+)\(", text))
         used: set = set()
-        todo = [name for name in found if not name.startswith("rec_")]
+        todo = [name for name in found if not name.startswith(("rec_", "len_"))]
         while todo:
             name = todo.pop()
             if name not in used:
                 used.add(name)
                 todo += HELPER_DEPS.get(name, ())
         return used
+
+
+def variable(model: Model) -> set:
+    """The names of the records with a counted array that are themselves the
+    entries of another record's, so that the printers need their size"""
+
+    records = [e for e in model.entities if isinstance(e, decls.RECORDS)]
+    entries = {f.entry for r in records for f in [decls.counted(r)] if f and f.entry}
+    return {r.name for r in records if r.name in entries and decls.counted(r)}

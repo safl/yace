@@ -19,7 +19,7 @@ breaking one is still parsed, and the run fails, unless ``--lenient``.
   A field of bits is an unsigned integer whose doc names the prefix of its masks, 'see <PREFIX>_\*', and each mask a #define of contiguous bits that fit it, named by the prefix and the part, whose doc ends in 'bits <hi>:<lo> of '<field>'' or 'bit <n> of '<field>''; a mask that does not agree is not linked to the field.
 
 ``flexible-array``
-  A flexible array member has no length to bind; use a pointer and a length. A record with one is allowed in no array and no struct, as ISO C requires; a flexible array of them is left out where that keeps the layout, and otherwise the record holding it is skipped.
+  A flexible array member says in its doc which member of the record holds its length, @len_at{member}, or the index of its last entry, @last_at{member}; otherwise, it has no length to bind. A record with one is allowed in no array and no struct, as ISO C requires; a flexible array of them is left out where that keeps the layout, and otherwise the record holding it is skipped.
 
 ``attribute``
   Attributes other than packed, such as aligned, change the layout in ways the targets cannot all express. A record whose layout an attribute or '#pragma pack' changes, other than by packing it to one byte, is skipped; other attributes are ignored.
@@ -79,7 +79,7 @@ breaking one is still parsed, and the run fails, unless ``--lenient``.
   A callback takes exactly one void \* context, and a function taking a callback takes its context as the next parameter, so other languages can pass a closure.
 
 ``annotation``
-  The documentation says what C cannot: @param[in], [out] or [in,out], @recparam, @arrparam, @nullable, @errno, @destroys, @lifetime and @nobind of a function, and @reserved of a member of a record; each must name what exists and fits.
+  The documentation says what C cannot: @param[in], [out] or [in,out], @recparam, @arrparam, @nullable, @errno, @destroys, @lifetime and @nobind of a function, and @reserved, @len_at, @last_at and @entry of a member of a record; each must name what exists and fits.
 
 ``handle-lifecycle``
   An opaque record a function creates through an [out] pointer must have a function that @destroys it, so other languages can release it.
