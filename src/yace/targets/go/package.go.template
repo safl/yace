@@ -50,6 +50,17 @@ const (
 	// JSON on one line
 	{{ PREFIX }}_PR_JSON = 0x4
 )
+
+// {{ PrOpts }} says what the pretty-printers print, and how; its zero value
+// prints the default
+type {{ PrOpts }} struct {
+	// The output format, one of {{ PREFIX }}_PR_*
+	Format int
+	// Spaces before each line of YAML; JSON has none
+	Indent int
+	// Print integers in hexadecimal, in JSON as strings
+	Hex bool
+}
 {%- for line in body %}
 {{ line }}
 {%- endfor %}

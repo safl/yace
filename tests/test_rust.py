@@ -1478,10 +1478,13 @@ def test_a_field_of_bits_prints_its_parts(parse, tmp_path):
     assert process(model, ["rust"], tmp_path) == []
 
     main = (
-        "use api::*;\nfn main() {\n"
+        "use api::*;\n"
+        "const OPTS: ApiPrOpts ="
+        " ApiPrOpts { format: API_PR_JSON, indent: 0, hex: false };\n"
+        "fn main() {\n"
         "    let s = ApiStatus { code: 0x8a05, wide: 0x8000000100000002 };\n"
         '    print!("{}", s);\n'
-        "    ApiStatus::fpr(&mut std::io::stdout(), Some(&s), API_PR_JSON).unwrap();\n"
+        "    ApiStatus::fpr(&mut std::io::stdout(), Some(&s), OPTS).unwrap();\n"
         "}\n"
     )
     assert run_with_crate(tmp_path, main, {"API_NO_LINK": "1"}) == BITS_PRINTED
@@ -1497,12 +1500,15 @@ def test_a_record_of_bit_fields_prints_as_the_c_printers_print_it(parse, tmp_pat
     assert process(model, ["rust"], tmp_path) == []
 
     main = (
-        "use api::*;\nfn main() {\n"
+        "use api::*;\n"
+        "const OPTS: ApiPrOpts ="
+        " ApiPrOpts { format: API_PR_JSON, indent: 0, hex: false };\n"
+        "fn main() {\n"
         f"    let a: ApiBits = unsafe {{ std::mem::transmute([{bits}u8]) }};\n"
         f"    let p: ApiPk = unsafe {{ std::mem::transmute([{packed}u8]) }};\n"
         '    print!("{}{}", a, p);\n'
-        "    ApiBits::fpr(&mut std::io::stdout(), Some(&a), API_PR_JSON).unwrap();\n"
-        "    ApiPk::fpr(&mut std::io::stdout(), Some(&p), API_PR_JSON).unwrap();\n"
+        "    ApiBits::fpr(&mut std::io::stdout(), Some(&a), OPTS).unwrap();\n"
+        "    ApiPk::fpr(&mut std::io::stdout(), Some(&p), OPTS).unwrap();\n"
         "}\n"
     )
     assert run_with_crate(tmp_path, main, {"API_NO_LINK": "1"}) == printed
@@ -1553,13 +1559,16 @@ def test_a_packed_record_is_read_by_copies(parse, tmp_path):
     assert "#[repr(C, packed)]\n#[derive(Clone, Copy, Debug)]\npub struct ApiK {" in lib
 
     main = (
-        "use api::*;\nfn main() {\n"
+        "use api::*;\n"
+        "const OPTS: ApiPrOpts ="
+        " ApiPrOpts { format: API_PR_JSON, indent: 0, hex: false };\n"
+        "fn main() {\n"
         "    let p = |x, y| ApiP { x, y };\n"
         "    let mut k = ApiK { tag: 1, value: 0xdeadbeef, at: p(-2, 3),"
         " path: [p(4, 5), p(6, 7)], pair: [8, 9], r#type: 0x10 };\n"
         "    k.set_type_low(0xa);\n"
         '    print!("{}", k);\n'
-        "    ApiK::fpr(&mut std::io::stdout(), Some(&k), API_PR_JSON).unwrap();\n"
+        "    ApiK::fpr(&mut std::io::stdout(), Some(&k), OPTS).unwrap();\n"
         '    println!("{:?} {}", k, k.type_low());\n'
         '    println!("{:?}", ApiR { a: 1, self_: 2 });\n'
         "}\n"

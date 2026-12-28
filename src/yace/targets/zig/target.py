@@ -32,6 +32,7 @@ from yace.ir.cparser import STANDARD_HEADERS
 from yace.ir.model import Model, host_abi
 from yace.targets.capi import cgen
 from yace.targets.idiom import Idioms, strip
+from yace.targets.python.pygen import camel
 from yace.targets.target import Target
 
 from . import idiomatic, zgen
@@ -93,6 +94,7 @@ class Zig(Target):
             "meta": model.meta,
             "prefix": prefix,
             "PREFIX": prefix.upper(),
+            "PrOpts": f"{camel(prefix)}PrOpts",
             "namer": namer,
             "printer": zgen.Printer(namer, {r.name: r for r in printable}, blobs),
             "locals": renderer.locals,

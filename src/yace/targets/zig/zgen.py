@@ -209,9 +209,11 @@ class Locals(object):
     BOUND = {
         "idiomatic": re.compile(r"self|ret|context|s|h|p|err|tag|field|a\d+"),
         "helpers": re.compile(
-            r"w|chars|chr|addr|buf|len|fmt|value|bytes|shift|width|idx|unused"
+            r"w|chars|chr|addr|buf|len|fmt|value|bytes|shift|width|idx|unused|hex|sign|quote"
         ),
-        "methods": re.compile(r"self|w|indent|obj|flags|o|p|value|(idx|item)\d+"),
+        "methods": re.compile(
+            r"self|w|indent|obj|opts|as_json|hex|o|p|value|(idx|item)\d+"
+        ),
     }
 
     def __init__(self, declared: set):
@@ -253,13 +255,16 @@ class Locals(object):
 
 
 def used(lines: List[str]) -> List[str]:
-    """Return 'lines', the body of a printer, discarding 'self' when unused,
-    which Zig reports as an error"""
+    """Return 'lines', the body of a printer, discarding 'self' and 'hex' when
+    unused, which Zig reports as an error"""
 
     code = [re.sub(r'"(?:[^"\\]|\\.)*"', '""', line) for line in lines]
-    if any(re.search(r"\bself\b", line) for line in code):
-        return lines
-    return ["_ = self;"] + lines
+    unused = [
+        name
+        for name in ("self", "hex")
+        if not any(re.search(rf"\b{name}\b", line) for line in code)
+    ]
+    return [f"_ = {name};" for name in unused] + lines
 
 
 class Printer(object):
@@ -281,12 +286,12 @@ class Printer(object):
                 return [f'try w.writeAll(if ({expr}) "true" else "false");']
             if typ.name == "void":
                 return ['try w.writeAll("null");']
-            return [f'try w.print("{{d}}", .{{{expr}}});']
+            return [f"try yace_pp.int(w, {expr}, hex);"]
 
         if isinstance(typ, types.EnumRef):
             if typ.name in self.namer.enums:
-                return [f'try w.print("{{d}}", .{{@intFromEnum({expr})}});']
-            return [f'try w.print("{{d}}", .{{{expr}}});']
+                return [f"try yace_pp.int(w, @intFromEnum({expr}), hex);"]
+            return [f"try yace_pp.int(w, {expr}, hex);"]
 
         if isinstance(typ, (types.Pointer, types.FunctionType)):
             if types.is_string(typ):
@@ -316,7 +321,9 @@ class Printer(object):
             return lines
 
         if isinstance(typ, types.Record) and typ.name in self.records:
-            return [f"try {expr}.{self.method(self.records[typ.name], 'json')}(w);"]
+            return [
+                f"try {expr}.{self.method(self.records[typ.name], 'json')}(w, hex);"
+            ]
 
         return ['try w.writeAll("null");']
 
@@ -375,16 +382,23 @@ class Printer(object):
                 ]
         return lines
 
-    def parts(self, field, expr: str, fmt: str, quote: str) -> List[str]:
+    def parts(self, field, expr: str, json: bool) -> List[str]:
         """Return the statements printing a field of bits and its parts as a
-        mapping on one line; 'quote' is for the keys, 'fmt' for the values"""
+        mapping on one line, in YAML in hexadecimal"""
 
-        lines = [f'try w.print("{{{{{quote}{VALUE_KEY}{quote}: {fmt}", .{{{expr}}});']
+        hexed = "hex" if json else ".plain"
+        quote = '\\"' if json else ""
+
+        def put(text: str, value: str) -> List[str]:
+            return [
+                f'try w.writeAll("{text}: ");',
+                f"try yace_pp.int(w, {value}, {hexed});",
+            ]
+
+        lines = put(f"{{{quote}{VALUE_KEY}{quote}", expr)
         for mask in field.masks:
             part = f"({expr} & {mask.value:#x}) >> {mask.lo}"
-            lines.append(
-                f'try w.print(", {quote}{mask.name}{quote}: {fmt}", .{{{part}}});'
-            )
+            lines += put(f", {quote}{mask.name}{quote}", part)
         lines.append('try w.writeAll("}");')
         return lines
 
@@ -434,7 +448,7 @@ class Printer(object):
         value = self.bits(field)
         if value.endswith("!= 0"):
             return [f'try w.writeAll(if ({value}) "true" else "false");']
-        return [f'try w.print("{{d}}", .{{{value}}});']
+        return [f"try yace_pp.int(w, {value}, hex);"]
 
     def part_of(self, record, field, expr: str) -> str:
         """Return the expression of a field of bits, for its parts"""
@@ -450,9 +464,8 @@ class Printer(object):
             lines.append(f'try w.writeAll("{sep}\\"{field.name}\\": ");')
             expr = self.expr_of(record, field)
             if field.masks:
-                lines += self.parts(
-                    field, self.part_of(record, field, expr), "{d}", '\\"'
-                )
+                part = self.part_of(record, field, expr)
+                lines += self.parts(field, part, json=True)
                 continue
             lines += self.field_value(record, field, expr)
         lines.append('try w.writeAll("}");')
@@ -460,7 +473,7 @@ class Printer(object):
 
     def yaml_body(self, record) -> List[str]:
         if not self.fields(record):
-            return [f"_ = {name};" for name in ("self", "w", "indent")]
+            return [f"_ = {name};" for name in ("self", "w", "indent", "hex")]
         lines = []
         for field in self.fields(record):
             expr = self.expr_of(record, field)
@@ -468,13 +481,12 @@ class Printer(object):
             if field.bits is None and self.record_of(field.typ) is not None:
                 yaml = self.method(self.record_of(field.typ), "yaml")
                 lines.append(f'try w.writeAll("{field.name}:\\n");')
-                lines.append(f"try {expr}.{yaml}(w, indent + 2);")
+                lines.append(f"try {expr}.{yaml}(w, indent + 2, hex);")
                 continue
             lines.append(f'try w.writeAll("{field.name}: ");')
             if field.masks:
-                lines += self.parts(
-                    field, self.part_of(record, field, expr), "0x{x}", ""
-                )
+                part = self.part_of(record, field, expr)
+                lines += self.parts(field, part, json=False)
             else:
                 lines += self.field_value(record, field, expr)
             lines.append('try w.writeAll("\\n");')

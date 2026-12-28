@@ -125,13 +125,13 @@ void print_all(const void *v, const void *u, const void *s, const void *g)
 	const int formats[] = {API_PR_YAML, API_PR_JSON};
 
 	for (size_t i = 0; i < sizeof(formats) / sizeof(formats[0]); i++) {
-		int flags = formats[i];
+		struct api_pr_opts flags = {.format = formats[i]};
 
-		api_v_fpr(stdout, v, flags);
-		api_u_fpr(stdout, u, flags);
-		api_status_fpr(stdout, s, flags);
-		api_g_fpr(stdout, g, flags);
-		api_v_fpr(stdout, NULL, flags);
+		api_v_fpr(stdout, v, &flags);
+		api_u_fpr(stdout, u, &flags);
+		api_status_fpr(stdout, s, &flags);
+		api_g_fpr(stdout, g, &flags);
+		api_v_fpr(stdout, NULL, &flags);
 	}
 	int values[] = { -1, 2, 3 };
 	for (int i = 0; i < 3; i++) {
@@ -182,15 +182,18 @@ func main() {
 	C.print_all(unsafe.Pointer(&v), unsafe.Pointer(&u), unsafe.Pointer(&s),
 		unsafe.Pointer(&g))
 	fmt.Print("===\n")
-	for _, flags := range []int{api.API_PR_YAML, api.API_PR_JSON} {
-		for _, fpr := range []func(w *os.File, flags int) error{
-			func(w *os.File, flags int) error { return v.Fpr(w, flags) },
-			func(w *os.File, flags int) error { return u.Fpr(w, flags) },
-			func(w *os.File, flags int) error { return s.Fpr(w, flags) },
-			func(w *os.File, flags int) error { return g.Fpr(w, flags) },
-			func(w *os.File, flags int) error { return (*api.ApiV)(nil).Fpr(w, flags) },
+	for _, format := range []int{api.API_PR_YAML, api.API_PR_JSON} {
+		opts := api.ApiPrOpts{Format: format}
+		for _, fpr := range []func(w *os.File, opts api.ApiPrOpts) error{
+			func(w *os.File, opts api.ApiPrOpts) error { return v.Fpr(w, opts) },
+			func(w *os.File, opts api.ApiPrOpts) error { return u.Fpr(w, opts) },
+			func(w *os.File, opts api.ApiPrOpts) error { return s.Fpr(w, opts) },
+			func(w *os.File, opts api.ApiPrOpts) error { return g.Fpr(w, opts) },
+			func(w *os.File, opts api.ApiPrOpts) error {
+				return (*api.ApiV)(nil).Fpr(w, opts)
+			},
 		} {
-			if err := fpr(os.Stdout, flags); err != nil {
+			if err := fpr(os.Stdout, opts); err != nil {
 				panic(err)
 			}
 		}
@@ -511,8 +514,10 @@ def test_a_record_of_bit_fields_prints_as_the_c_printers_print_it(parse, tmp_pat
         f"\ta := *(*api.ApiBits)(unsafe.Pointer(&[]byte{{{bits}}}[0]))\n"
         f"\tp := *(*api.ApiPk)(unsafe.Pointer(&[]byte{{{packed}}}[0]))\n"
         "\tfmt.Print(a.String(), p.String())\n"
-        "\tfor _, fpr := range []func(io.Writer, int) error{a.Fpr, p.Fpr} {\n"
-        "\t\tif err := fpr(os.Stdout, api.API_PR_JSON); err != nil {\n"
+        "\ttype fprs []func(io.Writer, api.ApiPrOpts) error\n"
+        "\tfor _, fpr := range (fprs{a.Fpr, p.Fpr}) {\n"
+        "\t\topts := api.ApiPrOpts{Format: api.API_PR_JSON}\n"
+        "\t\tif err := fpr(os.Stdout, opts); err != nil {\n"
         "\t\t\tpanic(err)\n\t\t}\n\t}\n",
         imports=("fmt", "io", "os", "unsafe"),
     )
@@ -526,7 +531,8 @@ def test_a_field_of_bits_prints_its_parts(parse, tmp_path):
     main = program(
         "\ts := api.ApiStatus{Code: 0x8a05, Wide: 0x8000000100000002}\n"
         "\tfmt.Print(s)\n"
-        "\tif err := s.Fpr(os.Stdout, api.API_PR_JSON); err != nil {\n"
+        "\topts := api.ApiPrOpts{Format: api.API_PR_JSON}\n"
+        "\tif err := s.Fpr(os.Stdout, opts); err != nil {\n"
         "\t\tpanic(err)\n\t}\n",
         imports=("fmt", "os"),
     )
@@ -797,7 +803,8 @@ def test_a_packed_record_is_its_bytes_read_and_written_by_methods(parse, tmp_pat
             "\tk.SetAt(api.ApiP{X: -2, Y: 3})\n"
             "\tk.SetPath([2]api.ApiP{{X: 4, Y: 5}, {X: 6, Y: 7}})\n"
             "\tk.SetPair([2]uint16{8, 9})\n\tk.SetType(0x10)\n\tk.SetTypeLow(0xa)\n"
-            "\tk.Fpr(os.Stdout, api.API_PR_YAML)\n\tk.Fpr(os.Stdout, api.API_PR_JSON)\n"
+            "\tk.Fpr(os.Stdout, api.ApiPrOpts{})\n"
+            "\tk.Fpr(os.Stdout, api.ApiPrOpts{Format: api.API_PR_JSON})\n"
             "\tvar u api.ApiKu\n\tu.SetP(api.ApiP{X: 1, Y: 2})\n"
             "\tfmt.Println(k.At().Y, k.TypeLow(), u.N() == 1|2<<32, unsafe.Sizeof(k),"
             " unsafe.Alignof(u))\n"

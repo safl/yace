@@ -33,8 +33,8 @@ from yace.targets.python.pygen import camel
 from . import zgen
 
 INTERNAL = set(
-    "self ret context w chars addr chr buf len fmt value obj flags indent err tag"
-    " field o p h s ptr".split()
+    "self ret context w chars addr chr buf len fmt value obj opts as_json hex"
+    " sign quote indent err tag field o p h s ptr".split()
 )
 
 

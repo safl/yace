@@ -4,7 +4,6 @@
 
 //! What the checks of the Rust bindings of libfoo share: printing documents
 
-use std::ffi::c_int;
 use std::io::{self, Write};
 
 use foo::*;
@@ -45,23 +44,23 @@ pub fn document(name: &str, data: &[(&str, Value)], as_json: bool) {
 /// Print a record with the pretty-printer generated for it
 pub fn record<T>(
     name: &str,
-    fpr: fn(&mut dyn Write, Option<&T>, c_int) -> io::Result<()>,
+    fpr: fn(&mut dyn Write, Option<&T>, FooPrOpts) -> io::Result<()>,
     obj: Option<&T>,
-    flags: c_int,
+    opts: FooPrOpts,
 ) -> io::Result<()> {
     let mut out = io::stdout().lock();
-    if flags == FOO_PR_YAML {
+    if opts.format == FOO_PR_YAML {
         writeln!(out, "---")?;
-        return fpr(&mut out, obj, flags);
+        return fpr(&mut out, obj, opts);
     }
     write!(out, "{{\"{name}\": ")?;
-    fpr(&mut out, obj, flags)?;
+    fpr(&mut out, obj, opts)?;
     writeln!(out, "}}")
 }
 
 /// Print the status of a full handle, its parts, and a status of parts set
-pub fn statuses(status: &FooStatus, flags: c_int, as_json: bool) -> io::Result<()> {
-    record("foo_status", FooStatus::fpr, Some(status), flags)?;
+pub fn statuses(status: &FooStatus, opts: FooPrOpts, as_json: bool) -> io::Result<()> {
+    record("foo_status", FooStatus::fpr, Some(status), opts)?;
     let parts = [
         ("pending", Value::Int(status.code_pending().into())),
         ("points", Value::Int(status.code_points().into())),
@@ -74,5 +73,5 @@ pub fn statuses(status: &FooStatus, flags: c_int, as_json: bool) -> io::Result<(
     };
     made.set_code_points(5);
     made.set_code_pending(1);
-    record("foo_status", FooStatus::fpr, Some(&made), flags)
+    record("foo_status", FooStatus::fpr, Some(&made), opts)
 }

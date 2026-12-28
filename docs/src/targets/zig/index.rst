@@ -58,8 +58,8 @@ values, its members in lower case without the prefix of the enum, with
 ``cName()`` the C name of a value; the members are also constants by their C
 names.
 
-Every struct and union has the pretty-printers: ``fpr(w, obj, flags)``,
-printing to a ``*std.Io.Writer`` as the C API's ``<name>_fpr()`` does, and
+Every struct and union has the pretty-printers: ``fpr(w, obj, opts)``,
+with ``opts`` a ``<Prefix>PrOpts``, such as ``.{ .hex = true }``, printing to a ``*std.Io.Writer`` as the C API's ``<name>_fpr()`` does, and
 ``format()``, for ``"{f}"``, printing YAML. A record with bit-fields is kept as
 its bytes, and its printers read each bit-field from them, see
 :ref:`sec-ir-background`. Floats are formatted by libc's
@@ -145,7 +145,7 @@ Arguments
   passing NULL.
 
 A function named as a declaration of the module, such as ``std``, as a
-parameter of its own functions, such as ``flags``, or as a primitive type, such
+parameter of its own functions, such as ``opts``, or as a primitive type, such
 as ``u8``, gets the suffix ``_``. A parameter that would shadow a declaration, a
 local or a primitive type, which Zig does not allow, that is named ``_``, or
 that ends in ``_arg`` and underscores, gets the suffix ``_arg``, and ``_`` until

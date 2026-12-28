@@ -119,6 +119,7 @@ class Rust(Target):
             "meta": model.meta,
             "crate": model.meta.crate or prefix,
             "PREFIX": prefix.upper(),
+            "PrOpts": f"{rgen.camel(prefix)}PrOpts",
             "library": library,
             "namer": namer,
             "printer": printer,

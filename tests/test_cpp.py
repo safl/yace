@@ -87,10 +87,11 @@ int main() {
 	u.u = 0xffffffff;
 	struct api_status s{};
 	s.code = 0x8f05; s.wide = 0x80000000ffffffffu;
-	for (int flags : {API_PR_YAML, API_PR_JSON}) {
-		api_v_fpr(stdout, &v, flags);
-		api_u_fpr(stdout, &u, flags);
-		api_status_fpr(stdout, &s, flags);
+	for (uint32_t format : {API_PR_YAML, API_PR_JSON}) {
+		struct api_pr_opts opts{format, 0, false};
+		api_v_fpr(stdout, &v, &opts);
+		api_u_fpr(stdout, &u, &opts);
+		api_status_fpr(stdout, &s, &opts);
 	}
 	for (int e : {-1, 2, 3}) {
 		std::printf("%s\n", api_e_str(e));

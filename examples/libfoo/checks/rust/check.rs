@@ -47,7 +47,8 @@ fn string(ptr: *const std::ffi::c_char) -> String {
 
 fn main() -> io::Result<()> {
     let as_json = std::env::args().nth(1).as_deref() == Some("json");
-    let flags = if as_json { FOO_PR_JSON } else { FOO_PR_YAML };
+    let format = if as_json { FOO_PR_JSON } else { FOO_PR_YAML };
+    let opts = FooPrOpts { format, ..Default::default() };
 
     document(
         "defines",
@@ -148,8 +149,8 @@ fn main() -> io::Result<()> {
             as_json,
         );
 
-        record("foo_point", FooPoint::fpr, foo_point_get(handle, 1).as_ref(), flags)?;
-        record("foo_point", FooPoint::fpr, foo_point_get(handle, 6).as_ref(), flags)?;
+        record("foo_point", FooPoint::fpr, foo_point_get(handle, 1).as_ref(), opts)?;
+        record("foo_point", FooPoint::fpr, foo_point_get(handle, 6).as_ref(), opts)?;
 
         while foo_point_add(handle, &points[0]) == 0 {}
         let full = [
@@ -161,28 +162,28 @@ fn main() -> io::Result<()> {
         document("full", &full, as_json);
         let mut status = FooStatus::default();
         foo_status_get(handle, &mut status);
-        statuses(&status, flags, as_json)?;
+        statuses(&status, opts, as_json)?;
         foo_close(handle);
         foo_close(ptr::null_mut());
 
         let mut scalars = FooScalars::default();
         foo_scalars_fill(&mut scalars);
-        record("foo_scalars", FooScalars::fpr, Some(&scalars), flags)?;
+        record("foo_scalars", FooScalars::fpr, Some(&scalars), opts)?;
 
         for shape in [FOO_SHAPE_POINT, FOO_SHAPE_LINE, FOO_SHAPE_POLYGON] {
             if foo_figure_fill(&mut figure, shape.0 as u32) != 0 {
                 std::process::exit(1);
             }
-            record("foo_figure", FooFigure::fpr, Some(&figure), flags)?;
+            record("foo_figure", FooFigure::fpr, Some(&figure), opts)?;
         }
 
         let mut value = FooValue::default();
         foo_value_set(&mut value, -1);
-        record("foo_value", FooValue::fpr, Some(&value), flags)?;
+        record("foo_value", FooValue::fpr, Some(&value), opts)?;
 
         let mut wire = FooWire::default();
         foo_wire_fill(&mut wire);
-        record("foo_wire", FooWire::fpr, Some(&wire), flags)?;
+        record("foo_wire", FooWire::fpr, Some(&wire), opts)?;
     }
 
     Ok(())

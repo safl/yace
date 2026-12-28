@@ -54,6 +54,38 @@ func yaceIndent(out []byte, indent int) []byte {
 	return out
 }
 
+// yaceHex is how the integers are printed
+type yaceHex int
+
+const (
+	yaceHexNone yaceHex = iota
+	yaceHexPlain
+	yaceHexQuoted
+)
+
+func yaceUint(out []byte, value uint64, hex yaceHex) []byte {
+	switch hex {
+	case yaceHexPlain:
+		return strconv.AppendUint(append(out, "0x"...), value, 16)
+	case yaceHexQuoted:
+		return append(strconv.AppendUint(append(out, `"0x`...), value, 16), '"')
+	}
+	return strconv.AppendUint(out, value, 10)
+}
+
+func yaceInt(out []byte, value int64, hex yaceHex) []byte {
+	switch {
+	case hex == yaceHexNone:
+		return strconv.AppendInt(out, value, 10)
+	case value >= 0:
+		return yaceUint(out, uint64(value), hex)
+	case hex == yaceHexQuoted:
+		out = strconv.AppendUint(append(out, `"-0x`...), -uint64(value), 16)
+		return append(out, '"')
+	}
+	return strconv.AppendUint(append(out, "-0x"...), -uint64(value), 16)
+}
+
 func yaceBool(out []byte, value bool) []byte {
 	if value {
 		return append(out, "true"...)
@@ -230,6 +262,7 @@ class Go(Target):
             "package": package,
             "module": prefix,
             "PREFIX": prefix.upper(),
+            "PrOpts": ggen.pr_opts(prefix),
             "library": library,
             "no_link": f"{prefix}_no_link",
             "namer": namer,

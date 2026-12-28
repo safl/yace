@@ -146,7 +146,8 @@ RULES = {
     "printer-name": (
         "The pretty-printers that yace generates declare the enum '<prefix>_pr'"
         " and the output formats '<PREFIX>_PR_DEF', '<PREFIX>_PR_YAML',"
-        " '<PREFIX>_PR_TERSE' and '<PREFIX>_PR_JSON' in every target. In the C"
+        " '<PREFIX>_PR_TERSE' and '<PREFIX>_PR_JSON', and the struct"
+        " '<prefix>_pr_opts', in every target. In the C"
         " API they also declare '<record>_pr' and '<record>_fpr' for each record"
         " and '<enum>_str' for each enum. yace skips a declaration of the"
         " headers that has one of these names, and every declaration that uses"

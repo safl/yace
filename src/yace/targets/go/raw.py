@@ -30,6 +30,7 @@ from .ggen import (
     doc_lines,
     export,
     ident,
+    pr_opts,
 )
 
 
@@ -61,6 +62,7 @@ class Raw(object):
         self.namer = namer
         self.records = records
         self.prefix = cgen.c_ident(model.meta.prefix).upper()
+        self.pr_opts = pr_opts(cgen.c_ident(model.meta.prefix))
         entities = model.entities
         self.enums = [e for e in entities if isinstance(e, decls.Enum)]
         self.functions = [e for e in entities if isinstance(e, decls.Function)]
@@ -223,7 +225,7 @@ class Raw(object):
             lines += self.records.packed_fields(record, name)
         elif isinstance(record, decls.Union) and not self.records.is_blob(record):
             lines += self.records.members(record, name)
-        lines += self.records.printers(record, name, self.prefix)
+        lines += self.records.printers(record, name, self.prefix, self.pr_opts)
         lines += self.records.accessors(record, name)
         return lines
 

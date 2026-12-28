@@ -1,11 +1,20 @@
 /**
  * Output formats of the pretty-printers
  */
-enum {{ prefix }}_pr {
-	{{ PREFIX }}_PR_DEF   = 0x0, ///< The default, YAML
-	{{ PREFIX }}_PR_YAML  = 0x1, ///< YAML
-	{{ PREFIX }}_PR_TERSE = 0x2, ///< Terse; the generated printers print YAML
-	{{ PREFIX }}_PR_JSON  = 0x4, ///< JSON, on one line
+enum {{ project }}_pr {
+	{{ PROJECT }}_PR_DEF   = 0x0, ///< The default, YAML
+	{{ PROJECT }}_PR_YAML  = 0x1, ///< YAML
+	{{ PROJECT }}_PR_TERSE = 0x2, ///< Terse; the generated printers print YAML
+	{{ PROJECT }}_PR_JSON  = 0x4, ///< JSON, on one line
+};
+
+/**
+ * What the pretty-printers print, and how; all zero is the default
+ */
+struct {{ project }}_pr_opts {
+	uint32_t format; ///< The output format, one of enum {{ project }}_pr
+	uint32_t indent; ///< Spaces before each line of YAML; JSON has none
+	bool hex;        ///< Print integers in hexadecimal, in JSON as strings
 };
 {%- for record in complete %}
 
@@ -18,12 +27,12 @@ enum {{ prefix }}_pr {
  * @param nbytes The size of 'obj' with its entries, in bytes; entries past it are not
  *               printed, and an 'obj' that does not fit in it prints as null
 {%- endif %}
- * @param flags The output format, one of enum {{ prefix }}_pr
+ * @param opts What to print, and how; NULL prints the default
  *
  * @return The number of characters written
  */
 {{ storage }}int
-{{ record.name }}_fpr(FILE *stream, const {{ record | tag }} {{ record.name }} *obj, {% if record | counted %}size_t nbytes, {% endif %}int flags);
+{{ record.name }}_fpr(FILE *stream, const {{ record | tag }} {{ record.name }} *obj, {% if record | counted %}size_t nbytes, {% endif %}const struct {{ project }}_pr_opts *opts);
 
 /**
  * Print the given {{ record | tag }} {{ record.name }} to stdout
@@ -33,12 +42,12 @@ enum {{ prefix }}_pr {
  * @param nbytes The size of 'obj' with its entries, in bytes; entries past it are not
  *               printed, and an 'obj' that does not fit in it prints as null
 {%- endif %}
- * @param flags The output format, one of enum {{ prefix }}_pr
+ * @param opts What to print, and how; NULL prints the default
  *
  * @return The number of characters written
  */
 {{ storage }}int
-{{ record.name }}_pr(const {{ record | tag }} {{ record.name }} *obj, {% if record | counted %}size_t nbytes, {% endif %}int flags);
+{{ record.name }}_pr(const {{ record | tag }} {{ record.name }} *obj, {% if record | counted %}size_t nbytes, {% endif %}const struct {{ project }}_pr_opts *opts);
 {%- endfor %}
 {%- for entity in enums %}
 

@@ -56,15 +56,15 @@ func document(name string, fields []field) {
 }
 
 // record prints a record, or nil, with the printer the bindings give it
-func record(name string, fpr func(w io.Writer, flags int) error) {
-	flags := foo.FOO_PR_YAML
+func record(name string, fpr func(w io.Writer, opts foo.FooPrOpts) error) {
+	opts := foo.FooPrOpts{Format: foo.FOO_PR_YAML}
 	if asJSON {
-		flags = foo.FOO_PR_JSON
+		opts.Format = foo.FOO_PR_JSON
 		fmt.Printf("{%s: ", quoted(name))
 	} else {
 		fmt.Println("---")
 	}
-	if err := fpr(os.Stdout, flags); err != nil {
+	if err := fpr(os.Stdout, opts); err != nil {
 		panic(err)
 	}
 	if asJSON {

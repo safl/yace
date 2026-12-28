@@ -59,9 +59,10 @@ Records
   Each struct and union is a :py:class:`ctypes.Structure` or
   :py:class:`ctypes.Union`, a packed one with ``_pack_ = 1``. Each that has
   fields has the pretty-printers: ``to_dict()``, its fields as plain values,
-  ``fpr(stream, obj, flags)`` and
-  ``pr(obj, flags)``, printing ``obj``, an instance, a pointer to one, or
-  ``None``, as the C API's ``<name>_fpr()`` and ``<name>_pr()`` do. ``str()`` of
+  ``fpr(stream, obj, format, indent=0, hex=False)`` and
+  ``pr(obj, format, indent=0, hex=False)``, printing ``obj``, an instance, a pointer to one, or
+  ``None``, as the C API's ``<name>_fpr()`` and ``<name>_pr()`` do with the same
+  options. ``str()`` of
   a record is its YAML, and ``repr()`` is as its constructor is called,
   ``FooPoint(x=3, y=4)``: arrays as lists, a field typed as an enum by the name
   of its member, every member of a union. An opaque record is an empty

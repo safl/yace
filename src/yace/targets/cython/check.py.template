@@ -19,14 +19,14 @@ import {{ module }}  # noqa: E402
 
 
 def main():
-    flags = {{ module }}.{{ PREFIX }}_PR_YAML
+    fmt = {{ module }}.{{ PREFIX }}_PR_YAML
     if len(sys.argv) > 1 and sys.argv[1] == "json":
-        flags = {{ module }}.{{ PREFIX }}_PR_JSON
+        fmt = {{ module }}.{{ PREFIX }}_PR_JSON
 {% for record in printable %}
-    if flags == {{ module }}.{{ PREFIX }}_PR_YAML:
+    if fmt == {{ module }}.{{ PREFIX }}_PR_YAML:
         print("---")
 {%- set cls = module ~ "." ~ class_of(record.name) %}
-    {{ module }}._Record.pr.__func__({{ cls }}, {{ cls }}(), flags)
+    {{ module }}._Record.pr.__func__({{ cls }}, {{ cls }}(), fmt)
 {%- endfor %}
 
     return 0

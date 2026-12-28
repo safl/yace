@@ -176,7 +176,8 @@ def test_the_header_declares_everything(parser, tmp_path):
     )
     assert "const char *\nvalid_fill(" in header
     assert (
-        "valid_all_fpr(FILE *stream, const struct valid_all *obj, int flags);" in header
+        "valid_all_fpr(FILE *stream, const struct valid_all *obj,"
+        " const struct valid_pr_opts *opts);" in " ".join(header.split())
     )
     assert "valid_opt_str(int value);" in header
     for entity in model.entities:
@@ -293,9 +294,10 @@ def test_a_field_of_bits_prints_its_parts(parse, tmp_path):
         '#include <string.h>\n#include "libapi.h"\n'
         "int main(int argc, char **argv) {\n"
         "\tstruct api_status s = {0x8a05, 0x8000000100000002ULL};\n"
+        "\tstruct api_pr_opts opts = {.format = API_PR_JSON};\n"
         "\t(void)argc;\n"
-        '\treturn api_status_pr(&s, strcmp(argv[1], "json") ? API_PR_YAML'
-        " : API_PR_JSON) < 0;\n}\n"
+        '\treturn api_status_pr(&s, strcmp(argv[1], "json") ? NULL : &opts) < 0;\n'
+        "}\n"
     )
     cmd = ["cc", *CFLAGS, "-I", str(tmp_path / "capi"), str(program)]
     cmd += [str(tmp_path / "capi" / "api_pp.c"), "-o", str(tmp_path / "b")]
@@ -331,8 +333,10 @@ def test_a_packed_record_is_declared_packed_and_prints(parse, tmp_path):
     program = tmp_path / "k.c"
     program.write_text(
         '#include "libapi.h"\n'
-        f"int main(void) {{\n\tstruct api_k k = {PACKED_C};\n\n"
-        "\treturn api_k_pr(&k, API_PR_YAML) < 0 || api_k_pr(&k, API_PR_JSON) < 0;\n}\n"
+        f"int main(void) {{\n\tstruct api_k k = {PACKED_C};\n"
+        "\tstruct api_pr_opts opts = {.format = API_PR_JSON};\n\n"
+        "\treturn api_k_pr(&k, NULL) < 0\n"
+        "\t       || api_k_pr(&k, &opts) < 0;\n}\n"
     )
     cmd = ["cc", *CFLAGS, "-I", str(tmp_path / "capi"), str(program)]
     cmd += [str(tmp_path / "capi" / "api_pp.c"), "-o", str(tmp_path / "k")]
@@ -353,7 +357,8 @@ def test_the_printers_print_yaml_when_terse_and_json_by_its_own_bit(parse, tmp_p
         '#include <stdlib.h>\n#include "libapi.h"\n'
         "int main(int argc, char **argv) {\n"
         "\tstruct api_s s = {7, 8};\n\n\t(void)argc;\n"
-        "\treturn api_s_pr(&s, atoi(argv[1])) < 0;\n}\n"
+        "\tstruct api_pr_opts opts = {.format = (uint32_t)atoi(argv[1])};\n"
+        "\treturn api_s_pr(&s, &opts) < 0;\n}\n"
     )
     cmd = ["cc", *CFLAGS, "-I", str(tmp_path / "capi"), str(program)]
     cmd += [str(tmp_path / "capi" / "api_pp.c"), "-o", str(tmp_path / "t")]
@@ -496,7 +501,8 @@ KINDS_C = (
     "int main(int argc, char **argv) {\n"
     "\tstruct api_all a;\n"
     "\tstruct api_pk p;\n"
-    '\tint flags = argc > 1 && !strcmp(argv[1], "json") ? API_PR_JSON : API_PR_YAML;\n'
+    '\tbool json = argc > 1 && !strcmp(argv[1], "json");\n'
+    "\tstruct api_pr_opts opts = {.format = json ? API_PR_JSON : API_PR_YAML};\n"
     "\n"
     "\tmemset(&a, 0, sizeof(a));\n"
     "\ta.i8 = -8; a.i16 = -1600; a.i32 = -320000; a.i64 = -6400000000LL;\n"
@@ -519,8 +525,8 @@ KINDS_C = (
     "\tp.bits.s = 15; p.bits.u = 1; p.bits.f = false;\n"
     "\tp.bits.e = API_E_POS; p.n = -9;\n"
     "\n"
-    "\treturn api_all_pr(&a, flags) < 0 || api_pk_pr(&p, flags) < 0\n"
-    "\t       || api_bits_pr(NULL, flags) < 0;\n"
+    "\treturn api_all_pr(&a, &opts) < 0 || api_pk_pr(&p, &opts) < 0\n"
+    "\t       || api_bits_pr(NULL, &opts) < 0;\n"
     "}\n"
 )
 
@@ -648,7 +654,10 @@ def test_capi_pp_declares_the_printers_over_the_apis_own_headers(parse, tmp_path
     assert "API_PR_TERSE = 0x2," in flat(header)
     assert "API_PR_JSON = 0x4," in flat(header)
     assert "enum api_pr {" in header
-    assert "api_s_fpr(FILE *stream, const struct api_s *obj, int flags);" in header
+    assert (
+        "api_s_fpr(FILE *stream, const struct api_s *obj,"
+        " const struct api_pr_opts *opts);" in " ".join(header.split())
+    )
     assert "api_k_str(int value);" in header
     assert "struct api_s {" not in header
 
@@ -770,7 +779,7 @@ def test_the_printer_headers_of_two_runs_are_included_together(parse, tmp_path):
     _, functions = compile_with_headers(tmp_path, dirs, "\treturn 0;")
     assert not [name for name in functions if "yace_pp" in name or "_s_" in name]
 
-    body = '\tstruct a_s obj = {7, "x"};\n\n\treturn a_s_pr(&obj, A_PR_DEF) < 0;'
+    body = '\tstruct a_s obj = {7, "x"};\n\n\treturn a_s_pr(&obj, NULL) < 0;'
     program, functions = compile_with_headers(tmp_path, dirs, body)
     assert not [name for name in functions if name.startswith(("b_", "yace_pp_rec_b"))]
     printed = subprocess.run([str(program)], capture_output=True, text=True)

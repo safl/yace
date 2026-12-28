@@ -97,7 +97,7 @@ breaking one is still parsed, and the run fails, unless ``--lenient``.
   A declaration has one doc comment; adjacent ones are joined into one.
 
 ``printer-name``
-  The pretty-printers that yace generates declare the enum '<prefix>_pr' and the output formats '<PREFIX>_PR_DEF', '<PREFIX>_PR_YAML', '<PREFIX>_PR_TERSE' and '<PREFIX>_PR_JSON' in every target. In the C API they also declare '<record>_pr' and '<record>_fpr' for each record and '<enum>_str' for each enum. yace skips a declaration of the headers that has one of these names, and every declaration that uses it. Such declarations come from the API's own printers, as in xNVMe's libxnvme_pp.h; tag such functions @nobind, or leave their header out, because the generated printers replace them.
+  The pretty-printers that yace generates declare the enum '<prefix>_pr' and the output formats '<PREFIX>_PR_DEF', '<PREFIX>_PR_YAML', '<PREFIX>_PR_TERSE' and '<PREFIX>_PR_JSON', and the struct '<prefix>_pr_opts', in every target. In the C API they also declare '<record>_pr' and '<record>_fpr' for each record and '<enum>_str' for each enum. yace skips a declaration of the headers that has one of these names, and every declaration that uses it. Such declarations come from the API's own printers, as in xNVMe's libxnvme_pp.h; tag such functions @nobind, or leave their header out, because the generated printers replace them.
 
 ``parse-error``
   The compiler could not parse the headers, together in the order given; the result is incomplete. Every error is reported, each once.

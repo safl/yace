@@ -202,6 +202,9 @@ class CAPI(Target):
             "meta": model.meta,
             "PREFIX": prefix,
             "prefix": cgen.c_ident(model.meta.prefix),
+            # What the format enum and the options of the printers are named by
+            "PROJECT": prefix,
+            "project": cgen.c_ident(model.meta.prefix),
             "guard": f"LIB{prefix}_H",
             "api_header": f"lib{model.meta.prefix}.h",
             "includes": [
@@ -366,7 +369,8 @@ class CAPIPP(CAPI):
         context = CAPI.context(model)
         prefix = context["PREFIX"]
         context.update(
-            guard=f"LIB{prefix}_PP_H", api_header=f"lib{model.meta.prefix}_pp.h"
+            guard=f"LIB{prefix}_PP_H",
+            api_header=f"lib{model.meta.prefix}_pp.h",
         )
         if form == "header":
             context.update(

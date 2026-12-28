@@ -19,6 +19,7 @@
 struct yace_pp {
 	FILE *stream;
 	int json;
+	int hex; // 0 for decimal, 1 for hexadecimal, 2 for hexadecimal as a string
 	int indent;
 	int count;
 };
@@ -64,6 +65,19 @@ yace_pp_null(struct yace_pp *pp, const char *key)
 }
 {%- endif %}
 
+{%- if "num" in helpers %}
+
+YACE_PP_HELPER int
+yace_pp_num(struct yace_pp *pp, const char *sign, uintmax_t val)
+{
+	if (!pp->hex) {
+		return fprintf(pp->stream, "%s%ju", sign, val);
+	}
+
+	return fprintf(pp->stream, pp->hex > 1 ? "\"%s0x%jx\"" : "%s0x%jx", sign, val);
+}
+{%- endif %}
+
 {%- if "bool" in helpers %}
 
 YACE_PP_HELPER int
@@ -84,7 +98,7 @@ yace_pp_int(struct yace_pp *pp, const char *key, intmax_t val)
 {
 	int wrtn = yace_pp_key(pp, key);
 
-	wrtn += fprintf(pp->stream, "%jd", val);
+	wrtn += yace_pp_num(pp, val < 0 ? "-" : "", val < 0 ? -(uintmax_t)val : (uintmax_t)val);
 
 	return wrtn + yace_pp_eol(pp);
 }
@@ -97,7 +111,7 @@ yace_pp_uint(struct yace_pp *pp, const char *key, uintmax_t val)
 {
 	int wrtn = yace_pp_key(pp, key);
 
-	wrtn += fprintf(pp->stream, "%ju", val);
+	wrtn += yace_pp_num(pp, "", val);
 
 	return wrtn + yace_pp_eol(pp);
 }
@@ -192,7 +206,7 @@ yace_pp_list(struct yace_pp *pp, struct yace_pp *list, const char *key)
 {
 	int wrtn = yace_pp_key(pp, key);
 
-	*list = (struct yace_pp){pp->stream, 1, 0, 0};
+	*list = (struct yace_pp){pp->stream, 1, pp->hex, 0, 0};
 
 	return wrtn + fprintf(pp->stream, "[");
 }
@@ -217,7 +231,8 @@ yace_pp_bits(struct yace_pp *pp, const char *key, uintmax_t val)
 	int wrtn = yace_pp_key(pp, key);
 
 	if (pp->json) {
-		return wrtn + fprintf(pp->stream, "{\"{{ value_key }}\": %ju", val);
+		wrtn += fprintf(pp->stream, "{\"{{ value_key }}\": ");
+		return wrtn + yace_pp_num(pp, "", val);
 	}
 
 	return wrtn + fprintf(pp->stream, "{{ '{' }}{{ value_key }}: 0x%jx", val);
@@ -230,7 +245,9 @@ YACE_PP_HELPER int
 yace_pp_part(struct yace_pp *pp, const char *name, uintmax_t val)
 {
 	if (pp->json) {
-		return fprintf(pp->stream, ", \"%s\": %ju", name, val);
+		int wrtn = fprintf(pp->stream, ", \"%s\": ", name);
+
+		return wrtn + yace_pp_num(pp, "", val);
 	}
 
 	return fprintf(pp->stream, ", %s: 0x%jx", name, val);
@@ -289,7 +306,7 @@ yace_pp_head(struct yace_pp *pp, const char *name, const void *obj)
 		return obj ? 0 : fprintf(pp->stream, "null");
 	}
 
-	return fprintf(pp->stream, "%s:%s\n", name, obj ? "" : " ~");
+	return fprintf(pp->stream, "%*s%s:%s\n", pp->indent, "", name, obj ? "" : " ~");
 }
 
 YACE_PP_HELPER int
@@ -334,9 +351,11 @@ yace_pp_rec_{{ record.name }}(struct yace_pp pp, const {{ type }} *obj{{ ", size
 }
 
 {{ storage }}int
-{{ record.name }}_fpr(FILE *stream, const {{ type }} *obj, {{ "size_t nbytes, " if array }}int flags)
+{{ record.name }}_fpr(FILE *stream, const {{ type }} *obj, {{ "size_t nbytes, " if array }}const struct {{ project }}_pr_opts *opts)
 {
-	struct yace_pp pp = {stream, (flags & {{ PREFIX }}_PR_JSON) != 0, 0, 0};
+	const int json = opts && opts->format == {{ PROJECT }}_PR_JSON;
+	const int hex = opts && opts->hex ? 1 + json : 0;
+	struct yace_pp pp = {stream, json, hex, opts ? (int)opts->indent : 0, 0};
 {%- if array %}
 	const {{ type }} *rec = nbytes < sizeof(*obj) ? NULL : obj;
 	int wrtn = yace_pp_head(&pp, "{{ record.name }}", rec);
@@ -356,9 +375,9 @@ yace_pp_rec_{{ record.name }}(struct yace_pp pp, const {{ type }} *obj{{ ", size
 }
 
 {{ storage }}int
-{{ record.name }}_pr(const {{ type }} *obj, {{ "size_t nbytes, " if array }}int flags)
+{{ record.name }}_pr(const {{ type }} *obj, {{ "size_t nbytes, " if array }}const struct {{ project }}_pr_opts *opts)
 {
-	return {{ record.name }}_fpr(stdout, obj, {{ "nbytes, " if array }}flags);
+	return {{ record.name }}_fpr(stdout, obj, {{ "nbytes, " if array }}opts);
 }
 {%- endfor %}
 {%- for entity in enums %}

@@ -25,23 +25,24 @@ const _: () = assert!(offset_of!({{ name }}, {{ field.name | ident }}) == {{ fie
 {%- endif %}
 
 fn main() -> std::io::Result<()> {
-    let flags = match std::env::args().nth(1).as_deref() {
+    let format = match std::env::args().nth(1).as_deref() {
         Some("json") => {{ PREFIX }}_PR_JSON,
         _ => {{ PREFIX }}_PR_YAML,
     };
+    let opts = {{ PrOpts }} { format, ..Default::default() };
 {%- for record in printable %}
-    if flags == {{ PREFIX }}_PR_YAML {
+    if format == {{ PREFIX }}_PR_YAML {
         println!("---");
     }
 {%- if record | counted %}
     #[allow(unused_unsafe)]
-    unsafe { {{ namer(record.name) }}::pr_bytes(&[0; size_of::<{{ namer(record.name) }}>()], flags)?; }
+    unsafe { {{ namer(record.name) }}::pr_bytes(&[0; size_of::<{{ namer(record.name) }}>()], opts)?; }
 {%- else %}
-    {{ namer(record.name) }}::pr(Some(&{{ namer(record.name) }}::default()), flags)?;
+    {{ namer(record.name) }}::pr(Some(&{{ namer(record.name) }}::default()), opts)?;
 {%- endif %}
 {%- endfor %}
 {%- if not printable %}
-    let _ = flags;
+    let _ = opts;
 {%- endif %}
     Ok(())
 }
