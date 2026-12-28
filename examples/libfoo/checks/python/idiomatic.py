@@ -23,7 +23,7 @@ def errno_of(call, *args):
 
 def main():
     as_json = len(sys.argv) > 1 and sys.argv[1] == "json"
-    flags = foo.FOO_PR_JSON if as_json else foo.FOO_PR_YAML
+    fmt = foo.FOO_PR_JSON if as_json else foo.FOO_PR_YAML
 
     document(
         "defines",
@@ -102,8 +102,8 @@ def main():
         calls["complete_again"] = handle.count_complete()
         document("calls", calls, as_json)
 
-        record(foo.FooPoint, handle.point_get(1), flags)
-        record(foo.FooPoint, handle.point_get(6), flags)
+        record(foo.FooPoint, handle.point_get(1), fmt)
+        record(foo.FooPoint, handle.point_get(6), fmt)
 
         while errno_of(handle.point_add, points[0]) == 0:
             pass
@@ -117,14 +117,14 @@ def main():
             },
             as_json,
         )
-        statuses(handle.status_get(), flags, as_json)
+        statuses(handle.status_get(), fmt, as_json)
     handle.close()  # Closing again does nothing
 
-    record(foo.FooScalars, foo.scalars_fill(), flags)
+    record(foo.FooScalars, foo.scalars_fill(), fmt)
     for shape in (foo.FOO_SHAPE_POINT, foo.FOO_SHAPE_LINE, foo.FOO_SHAPE_POLYGON):
-        record(foo.FooFigure, foo.figure_fill(shape), flags)
-    record(foo.FooValue, foo.value_set(-1), flags)
-    record(foo.FooWire, foo.wire_fill(), flags)
+        record(foo.FooFigure, foo.figure_fill(shape), fmt)
+    record(foo.FooValue, foo.value_set(-1), fmt)
+    record(foo.FooWire, foo.wire_fill(), fmt)
 
     return 0
 

@@ -63,7 +63,8 @@ Enumerations
 Records
   Each struct and union is ``#[repr(C)]``, ``Clone`` and ``Copy``, and has a
   ``Default`` of all zeros. Each has the pretty-printers:
-  ``fpr(w, obj, flags)`` and ``pr(obj, flags)``, printing ``obj``, or null for
+  ``fpr(w, obj, opts)`` and ``pr(obj, opts)``, with ``opts`` a ``<Prefix>PrOpts``
+  whose ``Default`` is YAML, printing ``obj``, or null for
   ``None``, as the C API's ``<name>_fpr()`` and ``<name>_pr()`` do, and
   ``Display``, printing YAML; those of a record of bit-fields kept as bytes
   read each bit-field from the bytes, see :ref:`sec-ir-background`. ``Debug``

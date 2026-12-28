@@ -28,9 +28,9 @@ LAYOUT = [
 
 
 def main():
-    flags = {{ module }}.{{ PREFIX }}_PR_YAML
+    fmt = {{ module }}.{{ PREFIX }}_PR_YAML
     if len(sys.argv) > 1 and sys.argv[1] == "json":
-        flags = {{ module }}.{{ PREFIX }}_PR_JSON
+        fmt = {{ module }}.{{ PREFIX }}_PR_JSON
 
     failures = []
     for cls, size, align, offsets in LAYOUT:
@@ -48,13 +48,13 @@ def main():
         print("\n".join(failures), file=sys.stderr)
         return 1
 {% for record in printable %}
-    if flags == {{ module }}.{{ PREFIX }}_PR_YAML:
+    if fmt == {{ module }}.{{ PREFIX }}_PR_YAML:
         print("---")
 {%- set cls = module ~ "." ~ namer(record.name) %}
 {%- if "pr" in record.fields | map(attribute="name") %}
-    {{ module }}._Record.pr.__func__({{ cls }}, {{ cls }}(), flags{% if record | counted %}, ctypes.sizeof({{ cls }}){% endif %})
+    {{ module }}._Record.pr.__func__({{ cls }}, {{ cls }}(), fmt{% if record | counted %}, nbytes=ctypes.sizeof({{ cls }}){% endif %})
 {%- else %}
-    {{ cls }}.pr({{ cls }}(), flags{% if record | counted %}, ctypes.sizeof({{ cls }}){% endif %})
+    {{ cls }}.pr({{ cls }}(), fmt{% if record | counted %}, nbytes=ctypes.sizeof({{ cls }}){% endif %})
 {%- endif %}
 {%- endfor %}
 

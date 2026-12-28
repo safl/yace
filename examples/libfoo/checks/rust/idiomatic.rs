@@ -57,7 +57,8 @@ fn main() -> io::Result<()> {
     let as_json = std::env::args().nth(1).as_deref() == Some("json");
     <Handle as NotSend<_>>::not_send();
     <Handle as NotSync<_>>::not_sync();
-    let flags = if as_json { FOO_PR_JSON } else { FOO_PR_YAML };
+    let format = if as_json { FOO_PR_JSON } else { FOO_PR_YAML };
+    let opts = FooPrOpts { format, ..Default::default() };
 
     document(
         "defines",
@@ -162,8 +163,8 @@ fn main() -> io::Result<()> {
         as_json,
     );
 
-    record("foo_point", FooPoint::fpr, handle.point_get(1).as_ref(), flags)?;
-    record("foo_point", FooPoint::fpr, handle.point_get(6).as_ref(), flags)?;
+    record("foo_point", FooPoint::fpr, handle.point_get(1).as_ref(), opts)?;
+    record("foo_point", FooPoint::fpr, handle.point_get(6).as_ref(), opts)?;
 
     while handle.point_add(&points[0]).is_ok() {}
     document(
@@ -176,16 +177,16 @@ fn main() -> io::Result<()> {
         ],
         as_json,
     );
-    statuses(&handle.status_get(), flags, as_json)?;
+    statuses(&handle.status_get(), opts, as_json)?;
     handle.close();
 
-    record("foo_scalars", FooScalars::fpr, Some(&safe::scalars_fill()), flags)?;
+    record("foo_scalars", FooScalars::fpr, Some(&safe::scalars_fill()), opts)?;
     for shape in [FOO_SHAPE_POINT, FOO_SHAPE_LINE, FOO_SHAPE_POLYGON] {
         let figure = safe::figure_fill(shape.0 as u32)?;
-        record("foo_figure", FooFigure::fpr, Some(&figure), flags)?;
+        record("foo_figure", FooFigure::fpr, Some(&figure), opts)?;
     }
-    record("foo_value", FooValue::fpr, Some(&safe::value_set(-1)), flags)?;
-    record("foo_wire", FooWire::fpr, Some(&safe::wire_fill()), flags)?;
+    record("foo_value", FooValue::fpr, Some(&safe::value_set(-1)), opts)?;
+    record("foo_wire", FooWire::fpr, Some(&safe::wire_fill()), opts)?;
 
     Ok(())
 }

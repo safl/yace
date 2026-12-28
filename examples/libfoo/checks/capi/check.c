@@ -113,7 +113,7 @@ count_done(void *arg, size_t count)
 int
 main(int argc, char **argv)
 {
-	int flags = FOO_PR_YAML;
+	struct foo_pr_opts opts = {.format = FOO_PR_YAML};
 	static const int shapes[] = {FOO_SHAPE_NONE, FOO_SHAPE_POINT, FOO_SHAPE_LINE,
 				     FOO_SHAPE_POLYGON, 3};
 	static const int options[] = {FOO_OPTION_CLOSED, FOO_OPTION_FILLED, 3};
@@ -133,7 +133,7 @@ main(int argc, char **argv)
 
 	if (argc > 1 && !strcmp(argv[1], "json")) {
 		json = 1;
-		flags = FOO_PR_JSON;
+		opts.format = FOO_PR_JSON;
 	}
 
 	doc_begin("defines");
@@ -191,11 +191,11 @@ main(int argc, char **argv)
 	doc_end();
 
 	record_begin("foo_point");
-	foo_point_fpr(stdout, foo_point_get(handle, 1), flags);
+	foo_point_fpr(stdout, foo_point_get(handle, 1), &opts);
 	record_end();
 
 	record_begin("foo_point");
-	foo_point_fpr(stdout, foo_point_get(handle, 6), flags);
+	foo_point_fpr(stdout, foo_point_get(handle, 6), &opts);
 	record_end();
 
 	while (!foo_point_add(handle, &points[0])) {
@@ -210,7 +210,7 @@ main(int argc, char **argv)
 
 	foo_status_get(handle, &status);
 	record_begin("foo_status");
-	foo_status_fpr(stdout, &status, flags);
+	foo_status_fpr(stdout, &status, &opts);
 	record_end();
 	doc_begin("status");
 	int_value("pending", (status.code & FOO_STATUS_CODE_PENDING) >> 0);
@@ -222,14 +222,14 @@ main(int argc, char **argv)
 	status.code |= FOO_STATUS_CODE_PENDING;
 	status.max = FOO_POINTS_MAX;
 	record_begin("foo_status");
-	foo_status_fpr(stdout, &status, flags);
+	foo_status_fpr(stdout, &status, &opts);
 	record_end();
 	foo_close(handle);
 	foo_close(NULL);
 
 	foo_scalars_fill(&scalars);
 	record_begin("foo_scalars");
-	foo_scalars_fpr(stdout, &scalars, flags);
+	foo_scalars_fpr(stdout, &scalars, &opts);
 	record_end();
 
 	for (uint32_t shape = FOO_SHAPE_POINT; shape <= FOO_SHAPE_POLYGON; ++shape) {
@@ -237,18 +237,18 @@ main(int argc, char **argv)
 			return 1;
 		}
 		record_begin("foo_figure");
-		foo_figure_fpr(stdout, &figure, flags);
+		foo_figure_fpr(stdout, &figure, &opts);
 		record_end();
 	}
 
 	foo_value_set(&value, -1);
 	record_begin("foo_value");
-	foo_value_fpr(stdout, &value, flags);
+	foo_value_fpr(stdout, &value, &opts);
 	record_end();
 
 	foo_wire_fill(&wire);
 	record_begin("foo_wire");
-	foo_wire_fpr(stdout, &wire, flags);
+	foo_wire_fpr(stdout, &wire, &opts);
 	record_end();
 
 	return 0;

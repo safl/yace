@@ -149,7 +149,8 @@ Records and enums
   The records are named without the prefix, ``foo::point``, the C records
   themselves. ``foo::yaml()`` and ``foo::json()`` print a record, as the C
   API's pretty-printers print it, without calling them, and ``operator<<``
-  prints its YAML. Each part of a field of bits, see :ref:`sec-ir-csubset`, is
+  prints its YAML. ``yaml(obj, indent, hex)`` and ``json(obj, hex)`` take the
+  options of the C API's printers. Each part of a field of bits, see :ref:`sec-ir-csubset`, is
   read by a function of the namespace overloaded on the record,
   ``foo::code_type(status)``, and written by another,
   ``foo::set_code_type(status, value)``, which throws

@@ -20,10 +20,30 @@ pub const {{ PREFIX }}_PR_TERSE: c_int = 0x2;
 /// JSON on one line
 pub const {{ PREFIX }}_PR_JSON: c_int = 0x4;
 
+/// What the pretty-printers print, and how; the default is YAML
+pub const {{ PrOpts }} = struct {
+    /// The output format, one of {{ PREFIX }}_PR_*
+    format: c_int = {{ PREFIX }}_PR_DEF,
+    /// Spaces before each line of YAML; JSON has none
+    indent: usize = 0,
+    /// Print integers in hexadecimal, in JSON as strings
+    hex: bool = false,
+};
+
 {# The helpers are in a struct, so that their names are qualified: a
    declaration of the C API may have the name of a helper -#}
 {% filter locals("helpers") -%}
 const yace_pp = struct {
+    /// How the integers are printed
+    const Hex = enum { none, plain, quoted };
+
+    fn int(w: *std.Io.Writer, value: anytype, hex: yace_pp.Hex) std.Io.Writer.Error!void {
+        if (hex == .none) return w.print("{d}", .{value});
+        const sign: []const u8 = if (value < 0) "-" else "";
+        const quote: []const u8 = if (hex == .quoted) "\"" else "";
+        return w.print("{s}{s}0x{x}{s}", .{ quote, sign, @abs(@as(i128, value)), quote });
+    }
+
     fn strn(w: *std.Io.Writer, chars: []const u8) std.Io.Writer.Error!void {
         try w.writeAll("\"");
         for (chars) |chr| {
@@ -138,27 +158,30 @@ pub const {{ name }} = extern {{ "union" if record | is_union else "struct" }} {
 {%- endif %}
 {%- if record in printable %}
 {% filter locals("methods") %}
-    fn {{ printer.method(record, "json") }}(self: @This(), w: *std.Io.Writer) std.Io.Writer.Error!void {
+    fn {{ printer.method(record, "json") }}(self: @This(), w: *std.Io.Writer, hex: yace_pp.Hex) std.Io.Writer.Error!void {
 {%- for line in printer.json_body(record) %}
         {{ line }}
 {%- endfor %}
     }
 
-    fn {{ printer.method(record, "yaml") }}(self: @This(), w: *std.Io.Writer, indent: usize) std.Io.Writer.Error!void {
+    fn {{ printer.method(record, "yaml") }}(self: @This(), w: *std.Io.Writer, indent: usize, hex: yace_pp.Hex) std.Io.Writer.Error!void {
 {%- for line in printer.yaml_body(record) %}
         {{ line }}
 {%- endfor %}
     }
 
     /// Prints 'obj', or null, as {{ record.name }}_fpr() does
-    pub fn {{ printer.method(record, "fpr") }}(w: *std.Io.Writer, obj: ?*const @This(), flags: c_int) std.Io.Writer.Error!void {
-        if (flags & {{ PREFIX }}_PR_JSON != 0) {
-            if (obj) |o| try o.{{ printer.method(record, "json") }}(w) else try w.writeAll("null");
+    pub fn {{ printer.method(record, "fpr") }}(w: *std.Io.Writer, obj: ?*const @This(), opts: {{ PrOpts }}) std.Io.Writer.Error!void {
+        const as_json = opts.format == {{ PREFIX }}_PR_JSON;
+        const hex: yace_pp.Hex = if (!opts.hex) .none else if (as_json) .quoted else .plain;
+        if (as_json) {
+            if (obj) |o| try o.{{ printer.method(record, "json") }}(w, hex) else try w.writeAll("null");
             return w.writeAll("\n");
         }
+        try w.splatByteAll(' ', opts.indent);
         if (obj) |o| {
             try w.writeAll("{{ record.name }}:\n");
-            return o.{{ printer.method(record, "yaml") }}(w, 2);
+            return o.{{ printer.method(record, "yaml") }}(w, opts.indent + 2, hex);
         }
         return w.writeAll("{{ record.name }}: ~\n");
     }
@@ -167,7 +190,7 @@ pub const {{ name }} = extern {{ "union" if record | is_union else "struct" }} {
 
     /// Prints the YAML, for "{f}"
     pub fn format(self: @This(), w: *std.Io.Writer) std.Io.Writer.Error!void {
-        return @This().{{ printer.method(record, "fpr") }}(w, &self, {{ PREFIX }}_PR_YAML);
+        return @This().{{ printer.method(record, "fpr") }}(w, &self, .{});
     }
 {%- endif %}
 {%- for line in printer.accessors(record) %}

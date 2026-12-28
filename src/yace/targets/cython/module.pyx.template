@@ -452,16 +452,29 @@ class _Bits(dict):
     _Bits on one line."""
 
 
-def _yaml(data, indent):
+def _dump(value, hexed):
+    """'value' as JSON; the integers in it as 'hexed' formats them, if given"""
+
+    if hexed is None or value is None or isinstance(value, (bool, str, float)):
+        return _json.dumps(value)
+    if isinstance(value, dict):
+        items = [f"{_json.dumps(key)}: {_dump(item, hexed)}" for key, item in value.items()]
+        return "{" + ", ".join(items) + "}"
+    if isinstance(value, list):
+        return "[" + ", ".join([_dump(item, hexed) for item in value]) + "]"
+    return hexed.format(value)
+
+
+def _yaml(data, indent, hexed=None):
     lines = []
     for key, value in data.items():
         if isinstance(value, _Bits):
             parts = ", ".join(f"{name}: {part:#x}" for name, part in value.items())
             lines.append(f"{'':{indent}}{key}: " + "{" + parts + "}\n")
         elif isinstance(value, dict):
-            lines.append(f"{'':{indent}}{key}:\n{_yaml(value, indent + 2)}")
+            lines.append(f"{'':{indent}}{key}:\n{_yaml(value, indent + 2, hexed)}")
         else:
-            lines.append(f"{'':{indent}}{key}: {_json.dumps(value)}\n")
+            lines.append(f"{'':{indent}}{key}: {_dump(value, hexed)}\n")
     return "".join(lines)
 
 
@@ -573,27 +586,31 @@ cdef class _Record:
         return found
 
     @classmethod
-    def fpr(cls, stream, obj, flags={{ Prefix }}Pr.{{ PREFIX }}_PR_DEF):
-        """Print 'obj', a record or None, to 'stream'
+    def fpr(cls, stream, obj, format={{ Prefix }}Pr.{{ PREFIX }}_PR_DEF, *, indent=0, hex=False):
+        """Print 'obj', a record or None, to 'stream'. 'indent' is the number
+        of spaces before each line of YAML. 'hex' prints integers in
+        hexadecimal, in JSON as strings.
 
         Returns:
             The number of characters written
         """
 
-        if flags & {{ Prefix }}Pr.{{ PREFIX }}_PR_JSON:
-            text = _json.dumps(None if obj is None else _Record.to_dict(obj)) + "\n"
+        if format == {{ Prefix }}Pr.{{ PREFIX }}_PR_JSON:
+            data = None if obj is None else _Record.to_dict(obj)
+            text = _dump(data, '"{:#x}"' if hex else None) + "\n"
         elif obj is None:
-            text = f"{cls._yace_name}: ~\n"
+            text = f"{'':{indent}}{cls._yace_name}: ~\n"
         else:
-            text = f"{cls._yace_name}:\n{_yaml(_Record.to_dict(obj), 2)}"
+            data = _yaml(_Record.to_dict(obj), indent + 2, "{:#x}" if hex else None)
+            text = f"{'':{indent}}{cls._yace_name}:\n{data}"
         stream.write(text)
         return len(text)
 
     @classmethod
-    def pr(cls, obj, flags={{ Prefix }}Pr.{{ PREFIX }}_PR_DEF):
-        """Print 'obj' to stdout, as fpr()"""
+    def pr(cls, obj, format={{ Prefix }}Pr.{{ PREFIX }}_PR_DEF, **options):
+        """Print 'obj' to stdout, as fpr() with the same 'options'"""
 
-        return _Record.fpr.__func__(cls, _sys.stdout, obj, flags)
+        return _Record.fpr.__func__(cls, _sys.stdout, obj, format, **options)
 
     def __str__(self):
         return f"{self._yace_name}:\n{_yaml(_Record.to_dict(self), 2)}"

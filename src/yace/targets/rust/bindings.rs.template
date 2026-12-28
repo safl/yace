@@ -21,10 +21,46 @@ pub const {{ PREFIX }}_PR_TERSE: c_int = 0x2;
 /// JSON on one line
 pub const {{ PREFIX }}_PR_JSON: c_int = 0x4;
 
+/// What the pretty-printers print, and how; the default is YAML
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct {{ PrOpts }} {
+    /// The output format, one of {{ PREFIX }}_PR_*
+    pub format: c_int,
+    /// Spaces before each line of YAML; JSON has none
+    pub indent: usize,
+    /// Print integers in hexadecimal, in JSON as strings
+    pub hex: bool,
+}
+
 #[allow(dead_code)]
 mod yace_pp {
     use std::ffi::{c_char, CStr};
     use std::io::{self, Write};
+
+    /// How the integers are printed
+    #[derive(Clone, Copy)]
+    pub enum Hex {
+        No,
+        Plain,
+        Quoted,
+    }
+
+    pub fn hex(on: bool, json: bool) -> Hex {
+        match (on, json) {
+            (false, _) => Hex::No,
+            (true, false) => Hex::Plain,
+            (true, true) => Hex::Quoted,
+        }
+    }
+
+    pub fn int(w: &mut dyn Write, value: i128, hex: Hex) -> io::Result<()> {
+        let sign = if value < 0 { "-" } else { "" };
+        match hex {
+            Hex::No => write!(w, "{}", value),
+            Hex::Plain => write!(w, "{}{:#x}", sign, value.unsigned_abs()),
+            Hex::Quoted => write!(w, "\"{}{:#x}\"", sign, value.unsigned_abs()),
+        }
+    }
 
     pub fn strn(w: &mut dyn Write, chars: &[c_char]) -> io::Result<()> {
         w.write_all(b"\"")?;
@@ -225,12 +261,12 @@ pub type {{ namer(entity.name) }} = {{ namer.rtype(entity.typ) }};
 
 impl {{ name }} {
 {%- if array %}
-    fn yace_json(&self, w: &mut dyn Write) -> io::Result<()> {
-        self.yace_json_of(w, None)
+    fn yace_json(&self, w: &mut dyn Write, hex: yace_pp::Hex) -> io::Result<()> {
+        self.yace_json_of(w, hex, None)
     }
 
-    fn yace_yaml(&self, w: &mut dyn Write, indent: usize) -> io::Result<()> {
-        self.yace_yaml_of(w, indent, None)
+    fn yace_yaml(&self, w: &mut dyn Write, indent: usize, hex: yace_pp::Hex) -> io::Result<()> {
+        self.yace_yaml_of(w, indent, hex, None)
     }
 {% endif %}
 {%- if record.name in variable %}
@@ -242,7 +278,7 @@ impl {{ name }} {
     }
 {% endif %}
     #[allow(unused_unsafe)]
-    fn yace_json{{ of }}(&self, w: &mut dyn Write{{ all }}) -> io::Result<()> {
+    fn yace_json{{ of }}(&self, w: &mut dyn Write, hex: yace_pp::Hex{{ all }}) -> io::Result<()> {
 {%- if array and not array.printed %}
         let _ = all;
 {%- endif %}
@@ -255,7 +291,7 @@ impl {{ name }} {
     }
 
     #[allow(unused_unsafe)]
-    fn yace_yaml{{ of }}(&self, w: &mut dyn Write, indent: usize{{ all }}) -> io::Result<()> {
+    fn yace_yaml{{ of }}(&self, w: &mut dyn Write, indent: usize, hex: yace_pp::Hex{{ all }}) -> io::Result<()> {
 {%- if array and not array.printed %}
         let _ = all;
 {%- endif %}
@@ -279,17 +315,20 @@ impl {{ name }} {
     ///
     /// The bytes are a value of each member's type, and each string is valid.
 {%- endif %}
-    pub {{ unsafe }}fn fpr_bytes(w: &mut dyn Write, bytes: &[u8], flags: c_int) -> io::Result<()> {
+    pub {{ unsafe }}fn fpr_bytes(w: &mut dyn Write, bytes: &[u8], opts: {{ PrOpts }}) -> io::Result<()> {
         if bytes.len() < std::mem::size_of::<Self>() {
-            return Self::fpr(w, None, flags);
+            return Self::fpr(w, None, opts);
         }
         let obj = unsafe { std::ptr::read_unaligned(bytes.as_ptr() as *const Self) };
-        if flags & {{ PREFIX }}_PR_JSON != 0 {
-            obj.yace_json_of(w, Some(bytes))?;
+        let json = opts.format == {{ PREFIX }}_PR_JSON;
+        let hex = yace_pp::hex(opts.hex, json);
+        if json {
+            obj.yace_json_of(w, hex, Some(bytes))?;
             return w.write_all(b"\n");
         }
-        w.write_all(b"{{ record.name }}:\n")?;
-        obj.yace_yaml_of(w, 2, Some(bytes))
+        let indent = opts.indent;
+        writeln!(w, "{:indent$}{{ record.name }}:", "")?;
+        obj.yace_yaml_of(w, indent + 2, hex, Some(bytes))
     }
 
     /// Prints 'bytes' to stdout, as fpr_bytes() does
@@ -299,33 +338,36 @@ impl {{ name }} {
     ///
     /// As of fpr_bytes()
 {%- endif %}
-    pub {{ unsafe }}fn pr_bytes(bytes: &[u8], flags: c_int) -> io::Result<()> {
-        {{ "unsafe { " if unsafe }}Self::fpr_bytes(&mut io::stdout().lock(), bytes, flags){{ " }" if unsafe }}
+    pub {{ unsafe }}fn pr_bytes(bytes: &[u8], opts: {{ PrOpts }}) -> io::Result<()> {
+        {{ "unsafe { " if unsafe }}Self::fpr_bytes(&mut io::stdout().lock(), bytes, opts){{ " }" if unsafe }}
     }
 {%- endif %}
 
-    /// Prints 'obj', or null for None, to 'w' as YAML, or as JSON on one line
-    /// with {{ PREFIX }}_PR_JSON in 'flags'
-    pub fn fpr(w: &mut dyn Write, obj: Option<&Self>, flags: c_int) -> io::Result<()> {
-        if flags & {{ PREFIX }}_PR_JSON != 0 {
+    /// Prints 'obj', or null for None, to 'w' as 'opts' says: as YAML by
+    /// default, or as JSON on one line where its format is {{ PREFIX }}_PR_JSON
+    pub fn fpr(w: &mut dyn Write, obj: Option<&Self>, opts: {{ PrOpts }}) -> io::Result<()> {
+        let json = opts.format == {{ PREFIX }}_PR_JSON;
+        let hex = yace_pp::hex(opts.hex, json);
+        if json {
             match obj {
-                Some(obj) => obj.yace_json(w)?,
+                Some(obj) => obj.yace_json(w, hex)?,
                 None => w.write_all(b"null")?,
             }
             return w.write_all(b"\n");
         }
+        let indent = opts.indent;
         match obj {
             Some(obj) => {
-                w.write_all(b"{{ record.name }}:\n")?;
-                obj.yace_yaml(w, 2)
+                writeln!(w, "{:indent$}{{ record.name }}:", "")?;
+                obj.yace_yaml(w, indent + 2, hex)
             }
-            None => w.write_all(b"{{ record.name }}: ~\n"),
+            None => writeln!(w, "{:indent$}{{ record.name }}: ~", ""),
         }
     }
 
     /// Prints 'obj' to stdout, as fpr() does
-    pub fn pr(obj: Option<&Self>, flags: c_int) -> io::Result<()> {
-        Self::fpr(&mut io::stdout().lock(), obj, flags)
+    pub fn pr(obj: Option<&Self>, opts: {{ PrOpts }}) -> io::Result<()> {
+        Self::fpr(&mut io::stdout().lock(), obj, opts)
     }
 }
 
@@ -333,7 +375,7 @@ impl fmt::Display for {{ name }} {
     /// The YAML that fpr() prints
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut out = Vec::new();
-        Self::fpr(&mut out, Some(self), {{ PREFIX }}_PR_YAML).map_err(|_| fmt::Error)?;
+        Self::fpr(&mut out, Some(self), {{ PrOpts }}::default()).map_err(|_| fmt::Error)?;
         f.write_str(&String::from_utf8_lossy(&out))
     }
 }

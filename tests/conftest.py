@@ -220,10 +220,10 @@ int main(void)
 	p.bits.w = 1; p.bits.c = 100; p.n = -9;
 	bytes(&a, sizeof(a));
 	bytes(&p, sizeof(p));
-	api_bits_pr(&a, API_PR_YAML);
-	api_pk_pr(&p, API_PR_YAML);
-	api_bits_pr(&a, API_PR_JSON);
-	api_pk_pr(&p, API_PR_JSON);
+	api_bits_pr(&a, &(struct api_pr_opts){.format = API_PR_YAML});
+	api_pk_pr(&p, &(struct api_pr_opts){.format = API_PR_YAML});
+	api_bits_pr(&a, &(struct api_pr_opts){.format = API_PR_JSON});
+	api_pk_pr(&p, &(struct api_pr_opts){.format = API_PR_JSON});
 	return 0;
 }
 """

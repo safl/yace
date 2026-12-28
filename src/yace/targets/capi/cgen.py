@@ -209,7 +209,7 @@ def tag(record) -> str:
 
 # Every helper; the header form of capi_pp defines all of them
 HELPERS = frozenset(
-    "key eol null bool int uint float ptr strn str nest list list_end bits part"
+    "key eol null num bool int uint float ptr strn str nest list list_end bits part"
     " bits_end fit".split()
 )
 
@@ -217,8 +217,8 @@ HELPERS = frozenset(
 HELPER_DEPS = {
     "null": ("key", "eol"),
     "bool": ("key", "eol"),
-    "int": ("key", "eol"),
-    "uint": ("key", "eol"),
+    "int": ("key", "num", "eol"),
+    "uint": ("key", "num", "eol"),
     "float": ("key", "eol"),
     "ptr": ("key", "eol"),
     "str": ("strn",),
@@ -226,7 +226,8 @@ HELPER_DEPS = {
     "nest": ("key",),
     "list": ("key",),
     "list_end": ("eol",),
-    "bits": ("key",),
+    "bits": ("key", "num"),
+    "part": ("num",),
     "bits_end": ("eol",),
 }
 

@@ -201,7 +201,7 @@ the record. Its own array has no ``@entry``.
 
 The printers of such a record take the number of bytes at hand, and print as many
 entries as the length says and as the bytes hold. In C, ``foo_log_pr(obj, nbytes,
-flags)`` takes the size of the record with its entries. In Python, ``pr()``,
+opts)`` takes the size of the record with its entries. In Python, ``pr()``,
 ``fpr()`` and ``to_dict()`` take it as ``nbytes``, and give ``None`` for the
 entries without it. In Rust, ``pr_bytes()`` and ``fpr_bytes()`` take the bytes as
 a slice, since a reference to the record does not reach the entries. The printers

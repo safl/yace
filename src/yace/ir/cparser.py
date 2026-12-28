@@ -654,9 +654,9 @@ class _HeaderParser(object):
             entities = kept
 
     def drop_printer_names(self, entities: list) -> list:
-        """'entities' without the enums and defines named as the output formats of the
-        generated pretty-printers, and without the functions named as a generated
-        printer of a record or an enum; each is reported"""
+        """'entities' without what is named as the output formats or the options of
+        the generated pretty-printers, and without the functions named as a
+        generated printer of a record or an enum; each is reported"""
 
         prefix = re.sub(r"[^0-9A-Za-z_]", "_", self.meta.get("prefix", self.path.stem))
         flags = {
@@ -691,6 +691,17 @@ class _HeaderParser(object):
                 if entity.name.lower() == f"{prefix.lower()}_pr":
                     names.insert(0, f"enum {entity.name}")
                 verb, cursor = "declares", self.enum_cursors.get(entity.name)
+            elif (
+                isinstance(entity, decls.RECORDS)
+                and entity.name.lower() == f"{prefix.lower()}_pr_opts"
+            ):
+                if not entity.fields:
+                    # Declared for the API's own declarations of the printers
+                    self.skipped_records.add(entity.name)
+                    continue
+                tag = "struct" if isinstance(entity, decls.Struct) else "union"
+                names = [f"{tag} {entity.name}"]
+                verb, cursor = "declares", self.cursors.get(entity.name)
             elif isinstance(entity, decls.Define) and entity.name in flags:
                 names = [entity.name]
                 verb, cursor = "defines", self.cursors.get(entity.name)
@@ -708,6 +719,8 @@ class _HeaderParser(object):
             )
             if isinstance(entity, decls.Enum):
                 self.skipped_enums.add(entity.name)
+            elif isinstance(entity, decls.RECORDS):
+                self.skipped_records.add(entity.name)
         return kept
 
     def check_doc(self, entity, what: str, cursor):

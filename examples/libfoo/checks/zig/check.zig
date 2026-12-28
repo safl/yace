@@ -54,14 +54,14 @@ fn document(w: *Writer, name: []const u8, fields: []const Field) Writer.Error!vo
 
 /// Print a record, or none, with the pretty-printer generated for it
 fn record(w: *Writer, comptime T: type, name: []const u8, obj: ?T) Writer.Error!void {
-    const flags = if (as_json) foo.FOO_PR_JSON else foo.FOO_PR_YAML;
+    const opts: foo.FooPrOpts = .{ .format = if (as_json) foo.FOO_PR_JSON else foo.FOO_PR_YAML };
     if (as_json) {
         try w.print("{{\"{s}\": ", .{name});
-        try T.fpr(w, if (obj) |*o| o else null, flags);
+        try T.fpr(w, if (obj) |*o| o else null, opts);
         return w.writeAll("}\n");
     }
     try w.writeAll("---\n");
-    try T.fpr(w, if (obj) |*o| o else null, flags);
+    try T.fpr(w, if (obj) |*o| o else null, opts);
 }
 
 /// The value, 0 for void, or the negative errno of the error

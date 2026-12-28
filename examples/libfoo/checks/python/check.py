@@ -24,22 +24,22 @@ def document(name, data, as_json):
         print(f"  {key}: {json.dumps(value)}")
 
 
-def record(cls, obj, flags):
+def record(cls, obj, fmt):
     """Print a record with the pretty-printer generated for it"""
 
-    if flags == foo.FOO_PR_YAML:
+    if fmt == foo.FOO_PR_YAML:
         print("---")
-        cls.pr(obj, flags)
+        cls.pr(obj, fmt)
         return
     print(f'{{"{cls._yace_name}": ', end="")
-    cls.pr(obj, flags)
+    cls.pr(obj, fmt)
     print("}")
 
 
-def statuses(status, flags, as_json):
+def statuses(status, fmt, as_json):
     """Print the status of a full handle, its parts, and a status of parts set"""
 
-    record(foo.FooStatus, status, flags)
+    record(foo.FooStatus, status, fmt)
     parts = {
         "pending": status.code_pending,
         "points": status.code_points,
@@ -49,7 +49,7 @@ def statuses(status, flags, as_json):
     made = foo.FooStatus(max=foo.FOO_POINTS_MAX)
     made.code_points = 5
     made.code_pending = 1
-    record(foo.FooStatus, made, flags)
+    record(foo.FooStatus, made, fmt)
 
 
 def name_of(enum, value):
@@ -76,7 +76,7 @@ class Sum(object):
 
 def main():
     as_json = len(sys.argv) > 1 and sys.argv[1] == "json"
-    flags = foo.FOO_PR_JSON if as_json else foo.FOO_PR_YAML
+    fmt = foo.FOO_PR_JSON if as_json else foo.FOO_PR_YAML
 
     document(
         "defines",
@@ -144,8 +144,8 @@ def main():
     calls["complete_again"] = foo.foo_count_complete(handle)
     document("calls", calls, as_json)
 
-    record(foo.FooPoint, foo.foo_point_get(handle, 1), flags)
-    record(foo.FooPoint, foo.foo_point_get(handle, 6), flags)
+    record(foo.FooPoint, foo.foo_point_get(handle, 1), fmt)
+    record(foo.FooPoint, foo.foo_point_get(handle, 6), fmt)
 
     while not foo.foo_point_add(handle, points[0]):
         pass
@@ -161,27 +161,27 @@ def main():
     )
     status = foo.FooStatus()
     foo.foo_status_get(handle, status)
-    statuses(status, flags, as_json)
+    statuses(status, fmt, as_json)
     foo.foo_close(handle)
     foo.foo_close(None)
 
     scalars = foo.FooScalars()
     foo.foo_scalars_fill(scalars)
-    record(foo.FooScalars, scalars, flags)
+    record(foo.FooScalars, scalars, fmt)
 
     for shape in (foo.FOO_SHAPE_POINT, foo.FOO_SHAPE_LINE, foo.FOO_SHAPE_POLYGON):
         figure = foo.FooFigure()
         if foo.foo_figure_fill(figure, shape):
             return 1
-        record(foo.FooFigure, figure, flags)
+        record(foo.FooFigure, figure, fmt)
 
     value = foo.FooValue()
     foo.foo_value_set(value, -1)
-    record(foo.FooValue, value, flags)
+    record(foo.FooValue, value, fmt)
 
     wire = foo.FooWire()
     foo.foo_wire_fill(wire)
-    record(foo.FooWire, wire, flags)
+    record(foo.FooWire, wire, fmt)
 
     return 0
 

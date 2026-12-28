@@ -19,16 +19,29 @@ The C target, ``capi``, generates the C API of the header, into
 ``<prefix>_pp.c``
   The pretty-printers. Every struct and union with fields gets
   ``<name>_fpr()``, printing to a stream, and ``<name>_pr()``, printing to
-  stdout, as YAML, the default, or as JSON on one line. The flags are those
-  of ``enum <prefix>_pr``: ``<PREFIX>_PR_DEF``, ``<PREFIX>_PR_YAML``,
-  ``<PREFIX>_PR_TERSE`` and ``<PREFIX>_PR_JSON``. A printer prints JSON when
-  the bit of ``<PREFIX>_PR_JSON`` is set, and YAML otherwise; terse output is
-  not generated, so ``<PREFIX>_PR_TERSE`` prints YAML. Every enum gets
+  stdout, as YAML, the default, or as JSON on one line. The last parameter is
+  a ``struct <prefix>_pr_opts``, or NULL for the default:
+
+  ``format``
+    One of ``enum <prefix>_pr``: ``<PREFIX>_PR_DEF``, ``<PREFIX>_PR_YAML``,
+    ``<PREFIX>_PR_TERSE`` and ``<PREFIX>_PR_JSON``. Terse output is not
+    generated, so ``<PREFIX>_PR_TERSE`` prints YAML.
+
+  ``indent``
+    The number of spaces before each line of YAML, for a caller that prints the
+    record below a key of its own. JSON has no indent.
+
+  ``hex``
+    Print integers in hexadecimal: ``0x1f`` in YAML, and the string ``"0x1f"``
+    in JSON, which has no hexadecimal numbers.
+
+  ``foo_point_pr(&point, &(struct foo_pr_opts){.format = FOO_PR_JSON})`` prints
+  JSON. ISO C++ has no such literal, so C++ passes a variable. Every enum gets
   ``<name>_str()``, the name of a value. A field of bits, see
   :ref:`sec-ir-csubset`, is printed as a mapping on one line of its value,
   ``val``, and of each of its parts, by bit, in hexadecimal in YAML,
-  ``code: {val: 0x8a05, type: 0x5, dnr: 0x1}``, and in decimal in JSON. The
-  printers of the other targets print the same.
+  ``code: {val: 0x8a05, type: 0x5, dnr: 0x1}``, and in decimal in JSON, unless
+  ``hex`` is set. The printers of the other targets print the same.
 
 ``<prefix>_check.c``
   The check, not part of the API: it asserts at compile time that every record
@@ -64,7 +77,8 @@ The ``capi_pp`` target generates the pretty-printers alone, into
 ``header``, for a program to include. The library form writes:
 
 ``lib<prefix>_pp.h``
-  The declarations of the pretty-printers and of ``enum <prefix>_pr``. It
+  The declarations of the pretty-printers, of ``enum <prefix>_pr`` and of
+  ``struct <prefix>_pr_opts``. It
   includes the headers the IR was parsed from, after the standard headers and
   the prelude the parser includes ahead of them, rather than the generated C
   API.

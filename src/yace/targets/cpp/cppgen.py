@@ -87,23 +87,43 @@ def comment(doc, indent: str = "", errors: str = "") -> List[str]:
 
 
 HELPERS = r"""inline void
-put_int(std::string &out, std::intmax_t value)
-{
-	out += std::to_string(value);
-}
-
-inline void
-put_uint(std::string &out, std::uintmax_t value)
-{
-	out += std::to_string(value);
-}
-
-inline void
 put_hex(std::string &out, std::uintmax_t value)
 {
 	char buf[32];
 	int len = std::snprintf(buf, sizeof(buf), "0x%jx", value);
 	out.append(buf, static_cast<std::size_t>(len));
+}
+
+/// How the integers are printed
+enum class radix { dec, hex, quoted };
+
+inline void
+put_num(std::string &out, const char *sign, std::uintmax_t value, radix base)
+{
+	const char *quote = base == radix::quoted ? "\"" : "";
+
+	out += quote;
+	out += sign;
+	if (base == radix::dec) {
+		out += std::to_string(value);
+	} else {
+		put_hex(out, value);
+	}
+	out += quote;
+}
+
+inline void
+put_int(std::string &out, std::intmax_t value, radix base)
+{
+	auto bits = static_cast<std::uintmax_t>(value);
+
+	put_num(out, value < 0 ? "-" : "", value < 0 ? 0 - bits : bits, base);
+}
+
+inline void
+put_uint(std::string &out, std::uintmax_t value, radix base)
+{
+	put_num(out, "", value, base);
 }
 
 /// Formats with C's snprintf() and "%g", as the C printers do
@@ -449,13 +469,15 @@ class Printer(object):
             if name in ("float", "double"):
                 return [f"detail::put_g(out, static_cast<double>({expr}));"]
             if name.startswith(("unsigned", "uint")) or name == "size_t":
-                return [f"detail::put_uint(out, static_cast<std::uintmax_t>({expr}));"]
+                return [
+                    f"detail::put_uint(out, static_cast<std::uintmax_t>({expr}), base);"
+                ]
             if name == "void":
                 return null
-            return [f"detail::put_int(out, static_cast<std::intmax_t>({expr}));"]
+            return [f"detail::put_int(out, static_cast<std::intmax_t>({expr}), base);"]
 
         if isinstance(typ, types.EnumRef):
-            return [f"detail::put_int(out, static_cast<std::intmax_t>({expr}));"]
+            return [f"detail::put_int(out, static_cast<std::intmax_t>({expr}), base);"]
 
         if isinstance(typ, types.Pointer):
             if types.is_string(typ):
@@ -482,8 +504,8 @@ class Printer(object):
 
         if isinstance(typ, types.Record) and typ.name in self.records:
             if packed:
-                return copied(expr, f"v{depth}", "detail::json(out, {})")
-            return [f"detail::json(out, {expr});"]
+                return copied(expr, f"v{depth}", "detail::json(out, {}, base)")
+            return [f"detail::json(out, {expr}, base);"]
 
         return null
 
@@ -493,19 +515,20 @@ class Printer(object):
             return self.records.get(typ.name)
         return None
 
-    def parts(self, field, expr: str, put: str, quote: str) -> List[str]:
+    def parts(self, field, expr: str, base: str, quote: str) -> List[str]:
         """The value of a field of bits and of each of its parts, as a mapping
-        on one line, with the keys quoted by 'quote', the values put by 'put'"""
+        on one line, with the keys quoted by 'quote', the values in 'base'"""
 
         value = f"static_cast<std::uintmax_t>({expr})"
         lines = [
             f'out += "{{{quote}{VALUE_KEY}{quote}: ";',
-            f"detail::{put}(out, {value});",
+            f"detail::put_uint(out, {value}, {base});",
         ]
         for mask in field.masks:
             lines += [
                 f'out += ", {quote}{mask.name}{quote}: ";',
-                f"detail::{put}(out, ({value} & {mask.value:#x}u) >> {mask.lo});",
+                f"detail::put_uint(out, ({value} & {mask.value:#x}u) >> {mask.lo},"
+                f" {base});",
             ]
         return lines + ["out += '}';"]
 
@@ -515,7 +538,7 @@ class Printer(object):
             sep = ", " if idx else ""
             lines.append(f'out += "{sep}\\"{field.name}\\": ";')
             if field.masks:
-                lines += self.parts(field, f"obj.{field.name}", "put_uint", '\\"')
+                lines += self.parts(field, f"obj.{field.name}", "base", '\\"')
             else:
                 lines += self.value(
                     field.typ, f"obj.{field.name}", packed=record.packed
@@ -525,11 +548,11 @@ class Printer(object):
     def yaml_body(self, record) -> List[str]:
         lines = []
         for field in self.named(record):
-            lines.append("out.append(static_cast<std::size_t>(indent), ' ');")
+            lines.append("out.append(indent, ' ');")
             nested = self.record_of(field.typ) if field.bits is None else None
             if nested is not None:
                 lines.append(f'out += "{field.name}:\\n";')
-                call = "detail::yaml(out, {}, indent + 2)"
+                call = "detail::yaml(out, {}, indent + 2, base)"
                 if record.packed:
                     lines += copied(f"obj.{field.name}", "v0", call)
                 else:
@@ -537,7 +560,7 @@ class Printer(object):
                 continue
             lines.append(f'out += "{field.name}: ";')
             if field.masks:
-                lines += self.parts(field, f"obj.{field.name}", "put_hex", "")
+                lines += self.parts(field, f"obj.{field.name}", "radix::hex", "")
             else:
                 lines += self.value(
                     field.typ, f"obj.{field.name}", packed=record.packed
@@ -1472,8 +1495,9 @@ class Renderer(object):
             raw = f"{cgen.tag(record)} ::{record.name}"
             lines += [
                 "",
-                f"inline void json(std::string &out, const {raw} &obj);",
-                f"inline void yaml(std::string &out, const {raw} &obj, int indent);",
+                f"inline void json(std::string &out, const {raw} &obj, radix base);",
+                f"inline void yaml(std::string &out, const {raw} &obj,"
+                " std::size_t indent, radix base);",
             ]
         for record in records:
             raw = f"{cgen.tag(record)} ::{record.name}"
@@ -1481,14 +1505,15 @@ class Renderer(object):
             lines += [
                 "",
                 "inline void",
-                f"json(std::string &out, {unused}const {raw} &obj)",
+                f"json(std::string &out, {unused}const {raw} &obj,"
+                " [[maybe_unused]] radix base)",
                 "{",
                 *["\t" + line for line in printer.json_body(record)],
                 "}",
                 "",
                 "inline void",
                 f"yaml({unused}std::string &out, {unused}const {raw} &obj,"
-                f" {unused}int indent)",
+                f" {unused}std::size_t indent, [[maybe_unused]] radix base)",
                 "{",
                 *["\t" + line for line in printer.yaml_body(record)],
                 "}",
@@ -1499,22 +1524,29 @@ class Renderer(object):
             lines += [
                 "",
                 f"/// The YAML of a {cgen.tag(record)} {record.name},"
-                f" as {record.name}_pr() prints it",
+                f" as {record.name}_pr() prints it;",
+                "/// 'indent' is the number of spaces before each line, and 'hex'",
+                "/// prints integers in hexadecimal",
                 "inline std::string",
-                f"yaml(const {raw} &obj)",
+                f"yaml(const {raw} &obj, std::size_t indent = 0, bool hex = false)",
                 "{",
-                f'\tstd::string out = "{record.name}:\\n";',
-                "\tdetail::yaml(out, obj, 2);",
+                "\tstd::string out(indent, ' ');",
+                "",
+                f'\tout += "{record.name}:\\n";',
+                "\tdetail::yaml(out, obj, indent + 2,"
+                " hex ? detail::radix::hex : detail::radix::dec);",
                 "\treturn out;",
                 "}",
                 "",
                 f"/// The JSON of a {cgen.tag(record)} {record.name}, on one line,"
-                f" as {record.name}_pr() prints it",
+                f" as {record.name}_pr() prints it;",
+                "/// 'hex' prints integers in hexadecimal, as strings",
                 "inline std::string",
-                f"json(const {raw} &obj)",
+                f"json(const {raw} &obj, bool hex = false)",
                 "{",
                 "\tstd::string out;",
-                "\tdetail::json(out, obj);",
+                "\tdetail::json(out, obj,"
+                " hex ? detail::radix::quoted : detail::radix::dec);",
                 "\treturn out += '\\n';",
                 "}",
             ]

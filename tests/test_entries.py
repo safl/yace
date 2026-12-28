@@ -118,13 +118,15 @@ def test_the_c_printers_print_the_entries_that_fit(parse, tmp_path, form):
             f"\t{{\n\t\tstatic const uint8_t bytes[] = {{{chars}}};\n"
             "\t\tvoid *buf = malloc(sizeof(bytes));\n\n"
             "\t\tmemcpy(buf, bytes, sizeof(bytes));\n"
-            '\t\tif (!(flags & API_PR_JSON)) printf("---\\n");\n'
-            f"\t\tapi_{name}_pr(buf, sizeof(bytes), flags);\n\t\tfree(buf);\n\t}}\n"
+            '\t\tif (format != API_PR_JSON) printf("---\\n");\n'
+            f"\t\tapi_{name}_pr(buf, sizeof(bytes), &opts);\n\t\tfree(buf);\n\t}}\n"
         )
     main = tmp_path / "main.c"
     main.write_text(
         "#include <stdlib.h>\n#include <string.h>\n#include <libapi_pp.h>\n"
-        f"static void\nprint(int flags)\n{{\n{''.join(calls)}}}\n"
+        f"static void\nprint(uint32_t format)\n{{\n"
+        "\tconst struct api_pr_opts opts = {.format = format};\n\n"
+        f"{''.join(calls)}}}\n"
         "int\nmain(void)\n{\n\tprint(API_PR_YAML);\n"
         '\tprintf("===\\n");\n\tprint(API_PR_JSON);\n\treturn 0;\n}\n'
     )
@@ -145,13 +147,13 @@ def test_the_ctypes_printers_print_the_entries_that_fit(parse, tmp_path):
     main = (
         "import ctypes, api\n"
         f"CASES = {cases!r}\n"
-        "def show(flags):\n"
+        "def show(fmt):\n"
         "    for name, data in CASES:\n"
         "        cls = getattr(api, name)\n"
         "        buf = ctypes.create_string_buffer(data, max(len(data), 8))\n"
         "        obj = ctypes.cast(buf, ctypes.POINTER(cls))\n"
-        "        if not flags & api.API_PR_JSON: print('---')\n"
-        "        cls.pr(obj, flags, nbytes=len(data))\n"
+        "        if fmt != api.API_PR_JSON: print('---')\n"
+        "        cls.pr(obj, fmt, nbytes=len(data))\n"
         "show(api.API_PR_YAML)\nprint('===')\nshow(api.API_PR_JSON)\n"
         "assert api.ApiLast(n=1).to_dict() == {'n': 1, 'r': None}\n"
     )
@@ -168,12 +170,13 @@ def test_the_rust_printers_print_the_entries_that_fit(parse, tmp_path):
     model, _ = parse(ENTRIES)
     assert process(model, ["rust"], tmp_path) == []
     calls = [
-        '    if flags & API_PR_JSON == 0 { println!("---"); }\n'
-        f"    Api{name.capitalize()}::pr_bytes(&{list(data)}, flags)?;\n"
+        '    if opts.format != API_PR_JSON { println!("---"); }\n'
+        f"    Api{name.capitalize()}::pr_bytes(&{list(data)}, opts)?;\n"
         for name, data, _ in CASES
     ]
     main = (
-        "use api::*;\nfn show(flags: i32) -> std::io::Result<()> {\n"
+        "use api::*;\nfn show(format: i32) -> std::io::Result<()> {\n"
+        "    let opts = ApiPrOpts { format, ..Default::default() };\n"
         f"{''.join(calls)}    Ok(())\n}}\n"
         "fn main() -> std::io::Result<()> {\n    show(API_PR_YAML)?;\n"
         '    println!("===");\n    show(API_PR_JSON)\n}\n'

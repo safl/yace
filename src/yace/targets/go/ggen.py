@@ -596,7 +596,7 @@ class Records(object):
                 ]
         return lines
 
-    def printers(self, record, name: str, prefix: str) -> List[str]:
+    def printers(self, record, name: str, prefix: str, opts: str) -> List[str]:
         """Return Fpr() and String(), which print as the C API's pretty-printers do"""
 
         if record.name not in self.printable:
@@ -606,27 +606,37 @@ class Records(object):
         printer = self.printer
         lines = [
             "",
-            f"func (r *{name}) yaceJSON(out []byte) []byte {{",
+            f"func (r *{name}) yaceJSON(out []byte, hex yaceHex) []byte {{",
             *["\t" + line for line in printer.json_body(record)],
             "}",
             "",
-            f"func (r *{name}) yaceYAML(out []byte, indent int) []byte {{",
+            f"func (r *{name}) yaceYAML(out []byte, indent int, hex yaceHex) []byte {{",
             *["\t" + line for line in printer.yaml_body(record)],
             "}",
             "",
-            f"// {fpr} prints r, or null for nil, to w as {record.name}_fpr() does;",
-            f"// flags is one of {prefix}_PR_*",
-            f"func (r *{name}) {fpr}(w io.Writer, flags int) error {{",
+            f"// {fpr} prints r, or null for nil, to w as {record.name}_fpr() does",
+            f"func (r *{name}) {fpr}(w io.Writer, opts {opts}) error {{",
             "\tvar out []byte",
+            f"\tjson, hex := opts.Format == {prefix}_PR_JSON, yaceHexNone",
             "\tswitch {",
-            f"\tcase flags&{prefix}_PR_JSON != 0 && r == nil:",
+            "\tcase opts.Hex && json:",
+            "\t\thex = yaceHexQuoted",
+            "\tcase opts.Hex:",
+            "\t\thex = yaceHexPlain",
+            "\t}",
+            "\tif !json {",
+            "\t\tout = yaceIndent(out, opts.Indent)",
+            "\t}",
+            "\tswitch {",
+            "\tcase json && r == nil:",
             '\t\tout = append(out, "null\\n"...)',
-            f"\tcase flags&{prefix}_PR_JSON != 0:",
-            "\t\tout = append(r.yaceJSON(out), '\\n')",
+            "\tcase json:",
+            "\t\tout = append(r.yaceJSON(out, hex), '\\n')",
             "\tcase r == nil:",
             f'\t\tout = append(out, "{record.name}: ~\\n"...)',
             "\tdefault:",
-            f'\t\tout = r.yaceYAML(append(out, "{record.name}:\\n"...), 2)',
+            f'\t\tout = append(out, "{record.name}:\\n"...)',
+            "\t\tout = r.yaceYAML(out, opts.Indent+2, hex)",
             "\t}",
             "\t_, err := w.Write(out)",
             "\treturn err",
@@ -637,7 +647,8 @@ class Records(object):
                 "",
                 "// String returns the YAML that Fpr prints",
                 f"func (r {name}) String() string {{",
-                f'\treturn string(r.yaceYAML([]byte("{record.name}:\\n"), 2))',
+                f'\tout := []byte("{record.name}:\\n")',
+                "\treturn string(r.yaceYAML(out, 2, yaceHexNone))",
                 "}",
             ]
         return lines
@@ -673,16 +684,16 @@ class Printer(object):
             if name in ("float", "double"):
                 return [f"out = yaceG(out, float64({expr}))"]
             if name.startswith(("unsigned", "uint")) or name == "size_t":
-                return [f"out = strconv.AppendUint(out, uint64({expr}), 10)"]
+                return [f"out = yaceUint(out, uint64({expr}), hex)"]
             if name == "void":
                 return null
             if name == "char":
                 # C prints a char with the signedness char has on the platform
-                return [f"out = strconv.AppendInt(out, int64(C.char({expr})), 10)"]
-            return [f"out = strconv.AppendInt(out, int64({expr}), 10)"]
+                return [f"out = yaceInt(out, int64(C.char({expr})), hex)"]
+            return [f"out = yaceInt(out, int64({expr}), hex)"]
 
         if isinstance(typ, types.EnumRef):
-            return [f"out = strconv.AppendInt(out, int64({expr}), 10)"]
+            return [f"out = yaceInt(out, int64({expr}), hex)"]
 
         if isinstance(typ, types.Pointer):
             if types.is_string(typ):
@@ -714,7 +725,7 @@ class Printer(object):
             return lines + ["}", "out = append(out, ']')"]
 
         if isinstance(typ, types.Record) and self.printable(typ) is not None:
-            return [f"out = {expr}.yaceJSON(out)"]
+            return [f"out = {expr}.yaceJSON(out, hex)"]
 
         return null
 
@@ -744,17 +755,17 @@ class Printer(object):
             copy = f"r.{self.records.field_names(record)[field.name]}()"
         return ["{", f"\tv := {copy}", *["\t" + ln for ln in lines], "}"]
 
-    def parts(self, field, expr: str, base: int, quote: str) -> List[str]:
+    def parts(self, field, expr: str, hexed: str, quote: str) -> List[str]:
         """Return the statements printing a field of bits and each of its parts
-        as a mapping on one line; 'quote' quotes the keys"""
+        as a mapping on one line; 'hexed' is how the values are printed, and
+        'quote' quotes the keys"""
 
-        prefix = "0x" if base == 16 else ""
         value = f"uint64({expr})"
 
         def put(text: str, part: str) -> List[str]:
             return [
-                f"out = append(out, {go_quote(text + prefix)}...)",
-                f"out = strconv.AppendUint(out, {part}, {base})",
+                f"out = append(out, {go_quote(text)}...)",
+                f"out = yaceUint(out, {part}, {hexed})",
             ]
 
         lines = put(f"{{{quote}{VALUE_KEY}{quote}: ", value)
@@ -791,8 +802,8 @@ class Printer(object):
         if bitfield(field, typ, self.enums).kind == "bool":
             return [f"out = yaceBool(out, {value} != 0)"]
         if value.startswith("yaceBits("):
-            return [f"out = strconv.AppendUint(out, {value}, 10)"]
-        return [f"out = strconv.AppendInt(out, {value}, 10)"]
+            return [f"out = yaceUint(out, {value}, hex)"]
+        return [f"out = yaceInt(out, {value}, hex)"]
 
     def field_of_bits(self, record, field) -> str:
         """Return the expression of a field of bits, for its parts"""
@@ -810,7 +821,9 @@ class Printer(object):
             if self.records.is_flexible(record, field):
                 lines.append('out = append(out, "null"...)')
             elif field.masks:
-                printed = self.parts(field, self.field_of_bits(record, field), 10, '"')
+                printed = self.parts(
+                    field, self.field_of_bits(record, field), "hex", '"'
+                )
                 lines += self.bound(record, field, printed)
             else:
                 printed = self.field_value(record, field)
@@ -829,17 +842,24 @@ class Printer(object):
             if field.bits is None and self.printable(field.typ) is not None:
                 lines.append(f"out = append(out, {go_quote(field.name + ':')}...)")
                 lines.append("out = append(out, '\\n')")
-                printed = [f"out = {place}.yaceYAML(out, indent+2)"]
+                printed = [f"out = {place}.yaceYAML(out, indent+2, hex)"]
                 lines += self.bound(record, field, printed)
                 continue
             lines.append(f"out = append(out, {go_quote(field.name + ': ')}...)")
             if field.masks:
-                printed = self.parts(field, self.field_of_bits(record, field), 16, "")
+                part = self.field_of_bits(record, field)
+                printed = self.parts(field, part, "yaceHexPlain", "")
             else:
                 printed = self.field_value(record, field)
             lines += self.bound(record, field, printed)
             lines.append("out = append(out, '\\n')")
         return lines + ["return out"]
+
+
+def pr_opts(prefix: str) -> str:
+    """Return the name of the struct of the options of the pretty-printers"""
+
+    return f"{camel(prefix) or export(prefix)}PrOpts"
 
 
 def go_quote(text: str) -> str:

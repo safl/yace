@@ -9,6 +9,7 @@ Rust target lay out the crate around that code.
 """
 
 import ctypes
+import re
 from typing import Dict, List, Optional, Sequence
 
 from yace.ir import decls, types
@@ -274,6 +275,23 @@ def receiver(expr: str) -> str:
     return f"({expr})" if expr.startswith("{") else expr
 
 
+def integer(expr: str) -> str:
+    """Return the statement printing the integer 'expr', as 'hex' says"""
+
+    if " >> " in expr or expr.startswith("if "):
+        expr = f"({expr})"
+    return f"yace_pp::int(w, {expr} as i128, hex)?;"
+
+
+def used(lines: List[str]) -> List[str]:
+    """Return 'lines', the body of a printer, discarding 'hex' when unused"""
+
+    code = [re.sub(r'"(?:[^"\\]|\\.)*"', '""', line) for line in lines]
+    if any(re.search(r"\bhex\b", line) for line in code):
+        return lines
+    return ["let _ = hex;"] + lines
+
+
 class Printer(object):
     """Produces the Rust statements that print a record"""
 
@@ -293,10 +311,12 @@ class Printer(object):
                 return [f"w.write_all(yace_pp::g({expr} as f64).as_bytes())?;"]
             if typ.name == "void":
                 return ['w.write_all(b"null")?;']
-            return [f'write!(w, "{{}}", {expr})?;']
+            if typ.name == "bool":
+                return [f'write!(w, "{{}}", {expr})?;']
+            return [integer(expr)]
 
         if isinstance(typ, types.EnumRef):
-            return [f'write!(w, "{{}}", {expr}.0)?;']
+            return [integer(f"{expr}.0")]
 
         if isinstance(typ, types.Pointer):
             if types.is_string(typ):
@@ -325,7 +345,7 @@ class Printer(object):
 
         if isinstance(typ, types.Record):
             if typ.name in self.records:
-                return [f"{receiver(expr)}.yace_json(w)?;"]
+                return [f"{receiver(expr)}.yace_json(w, hex)?;"]
             return ['w.write_all(b"null")?;']
 
         if isinstance(typ, types.TypedefRef):
@@ -339,14 +359,21 @@ class Printer(object):
             return self.records.get(typ.name)
         return None
 
-    def parts(self, field, expr: str, fmt: str, quote: str) -> List[str]:
+    def parts(self, field, expr: str, json: bool) -> List[str]:
         """Return the statements printing a field of bits and its parts as a
-        mapping on one line; 'quote' is for the keys, 'fmt' for the values"""
+        mapping on one line, in YAML in hexadecimal"""
 
-        lines = [f'write!(w, "{{{{{quote}{VALUE_KEY}{quote}: {fmt}", {expr})?;']
+        def put(text: str, value: str) -> List[str]:
+            if not json:
+                return [f'write!(w, "{text}: {{:#x}}", {value})?;']
+            key = text.replace("{{", "{")
+            return [f'w.write_all(b"{key}: ")?;', integer(value)]
+
+        quote = '\\"' if json else ""
+        lines = put(f"{{{{{quote}{VALUE_KEY}{quote}", expr)
         for mask in field.masks:
             part = f"({expr} & {mask.value:#x}) >> {mask.lo}"
-            lines.append(f'write!(w, ", {quote}{mask.name}{quote}: {fmt}", {part})?;')
+            lines += put(f", {quote}{mask.name}{quote}", part)
         lines.append('w.write_all(b"}")?;')
         return lines
 
@@ -396,9 +423,9 @@ class Printer(object):
                 f"    let size = {size};",
                 '    if i0 > 0 { w.write_all(b", ")?; }',
                 (
-                    "    v0.yace_json_of(w, Some(&rest[..size]))?;"
+                    "    v0.yace_json_of(w, hex, Some(&rest[..size]))?;"
                     if counted
-                    else "    v0.yace_json(w)?;"
+                    else "    v0.yace_json(w, hex)?;"
                 ),
                 "    rest = &rest[size..];",
                 "    i0 += 1;",
@@ -511,7 +538,10 @@ class Printer(object):
         """Return the statements printing 'field', read from a blob's bytes"""
 
         if record.name in self.blobs and field.bits is not None:
-            return [f'write!(w, "{{}}", {self.bits(field)})?;']
+            value = self.bits(field)
+            if value.endswith("!= 0"):
+                return [f'write!(w, "{{}}", {value})?;']
+            return [integer(value)]
         return self.value(field.typ, self.expr_of(record, field))
 
     def json_body(self, record) -> List[str]:
@@ -520,14 +550,14 @@ class Printer(object):
             sep = ", " if idx else ""
             lines.append(f'w.write_all(b"{sep}\\"{field.name}\\": ")?;')
             if field.masks:
-                lines += self.parts(field, self.part_of(record, field), "{}", '\\"')
+                lines += self.parts(field, self.part_of(record, field), json=True)
                 continue
             if field.length:
                 lines += self.entries(record, field)
                 continue
             lines += self.field_value(record, field)
         lines.append('w.write_all(b"}")?;')
-        return lines
+        return used(lines)
 
     def part_of(self, record, field) -> str:
         """Return the expression of a field of bits, for its parts"""
@@ -538,24 +568,24 @@ class Printer(object):
 
     def yaml_body(self, record) -> List[str]:
         if not self.fields(record):
-            return ["let _ = (w, indent);"]
+            return ["let _ = (w, indent, hex);"]
         lines = self.head(record)
         for field in self.fields(record):
             expr = self.expr_of(record, field)
             nested = self.record_of(field.typ) if field.bits is None else None
             if nested is not None:
                 lines.append(f'writeln!(w, "{{:indent$}}{field.name}:", "")?;')
-                lines.append(f"{receiver(expr)}.yace_yaml(w, indent + 2)?;")
+                lines.append(f"{receiver(expr)}.yace_yaml(w, indent + 2, hex)?;")
                 continue
             lines.append(f'write!(w, "{{:indent$}}{field.name}: ", "")?;')
             if field.masks:
-                lines += self.parts(field, self.part_of(record, field), "{:#x}", "")
+                lines += self.parts(field, self.part_of(record, field), json=False)
             elif field.length:
                 lines += self.entries(record, field)
             else:
                 lines += self.field_value(record, field)
             lines.append("writeln!(w)?;")
-        return lines
+        return used(lines)
 
 
 SIZE_OF = "std::mem::size_of::"

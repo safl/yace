@@ -340,8 +340,8 @@ def test_functions_named_as_internals_nullable_slices_and_callback_strings_work(
 
     header = (
         "#include <stddef.h>\ntypedef void (*api_seen_cb)(void *arg, const char *s);\n"
-        + doc("Flags")
-        + "int api_flags(void);\n"
+        + doc("Opts")
+        + "int api_opts(void);\n"
         + doc("W")
         + "int api_w(int x);\n"
         + doc("Err")
@@ -354,7 +354,7 @@ def test_functions_named_as_internals_nullable_slices_and_callback_strings_work(
     model, _ = parse(header)
     assert process(model, ["zig"], tmp_path) == []
     (tmp_path / "impl.c").write_text(
-        header + "int api_flags(void) { return 1; }\nint api_w(int x) { return x; }\n"
+        header + "int api_opts(void) { return 1; }\nint api_w(int x) { return x; }\n"
         "int api_err(void) { return 2; }\n"
         "int api_sum(const int *v, size_t n)\n"
         "{\n\tint s = 0;\n\tif (!v) return -1;\n"
@@ -372,7 +372,7 @@ def test_functions_named_as_internals_nullable_slices_and_callback_strings_work(
         "    var got = Seen{};\n"
         "    api.seen(&got, seen);\n"
         "    const v = [_]c_int{ 1, 2, 3 };\n"
-        '    std.debug.print("{} {} {} {} {} {}\\n", .{ api.flags_(), api.w_(5),'
+        '    std.debug.print("{} {} {} {} {} {}\\n", .{ api.opts_(), api.w_(5),'
         " api.err_(), api.sum(&v), api.sum(null), got.len });\n"
         "}\n"
     )
@@ -501,12 +501,15 @@ def run_zig(tmp_path, body: str) -> str:
     'tmp_path' and return what it printed. 'body' writes to stdout through the
     writer 'out'."""
 
+    json = "    const json = api.ApiPrOpts{ .format = api.API_PR_JSON };\n"
+    json = json if ", json)" in body else ""
     main = tmp_path / "main.zig"
     main.write_text(
         'const std = @import("std");\nconst api = @import("api.zig");\n'
         "pub fn main(init: std.process.Init) !void {\n"
         "    var buf: [4096]u8 = undefined;\n"
         "    var out = std.Io.File.stdout().writer(init.io, &buf);\n"
+        f"{json}"
         f"{body}"
         "    try out.interface.flush();\n}\n"
     )
@@ -537,8 +540,8 @@ def test_a_record_of_bit_fields_prints_as_the_c_printers_print_it(parse, tmp_pat
             f"    const a: api.ApiBits = @bitCast([_]u8{{ {bits} }});\n"
             f"    const p: api.ApiPk = @bitCast([_]u8{{ {packed} }});\n"
             '    try out.interface.print("{f}{f}", .{ a, p });\n'
-            "    try api.ApiBits.fpr(&out.interface, &a, api.API_PR_JSON);\n"
-            "    try api.ApiPk.fpr(&out.interface, &p, api.API_PR_JSON);\n",
+            "    try api.ApiBits.fpr(&out.interface, &a, json);\n"
+            "    try api.ApiPk.fpr(&out.interface, &p, json);\n",
         )
         == printed
     )
@@ -552,7 +555,7 @@ def test_a_field_of_bits_prints_its_parts(parse, tmp_path):
         tmp_path,
         "    const s = api.ApiStatus{ .code = 0x8a05, .wide = 0x8000000100000002 };\n"
         '    try out.interface.print("{f}", .{s});\n'
-        "    try api.ApiStatus.fpr(&out.interface, &s, api.API_PR_JSON);\n",
+        "    try api.ApiStatus.fpr(&out.interface, &s, json);\n",
     )
     assert printed == BITS_PRINTED
 
@@ -599,7 +602,7 @@ def test_a_packed_record_is_an_extern_struct_of_fields_aligned_to_1(parse, tmp_p
         ' .pair = .{ 8, 9 }, .@"type" = 0x10 };\n'
         "    k.setTypeLow(0xa);\n"
         '    try out.interface.print("{f}", .{k});\n'
-        "    try api.ApiK.fpr(&out.interface, &k, api.API_PR_JSON);\n"
+        "    try api.ApiK.fpr(&out.interface, &k, json);\n"
         '    try out.interface.print("{d} {d}\\n", .{ @sizeOf(api.ApiKu),'
         " @alignOf(api.ApiKu) });\n",
     )
@@ -618,7 +621,7 @@ def test_a_union_of_records_of_bit_fields_prints_them(parse, tmp_path):
     printed = run_zig(
         tmp_path,
         "    const e = std.mem.zeroes(api.ApiE);\n"
-        "    try api.ApiE.fpr(&out.interface, &e, api.API_PR_JSON);\n"
+        "    try api.ApiE.fpr(&out.interface, &e, json);\n"
         '    try out.interface.print("{f}", .{e});\n',
     )
     assert printed == (

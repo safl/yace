@@ -829,12 +829,15 @@ def test_what_has_the_name_of_a_generated_printer_or_format_is_skipped(parse):
 # api_a_dump is not named as a printer
 NOBIND = (
     "#include <stdio.h>\n"
+    "/** The options of the generated printers */\nstruct api_pr_opts;\n"
     "/** A */\nstruct api_a {\n\tint x; ///< X\n};\n"
     "/**\n * Print\n *\n * @param obj A\n * @param opts O\n * @return N\n"
-    " *\n * @nobind\n */\nint api_a_pr(const struct api_a *obj, int opts);\n"
+    " *\n * @nobind\n */\nint api_a_pr(const struct api_a *obj,\n"
+    "\t     const struct api_pr_opts *opts);\n"
     "/**\n * Print to\n *\n * @param stream S\n * @param obj A\n"
     " * @param opts O\n * @return N\n *\n * @nobind\n */\n"
-    "int api_a_fpr(FILE *stream, const struct api_a *obj, int opts);\n"
+    "int api_a_fpr(FILE *stream, const struct api_a *obj,\n"
+    "\t      const struct api_pr_opts *opts);\n"
     "/**\n * Dump\n *\n * @param stream S\n * @param obj A\n *\n * @nobind\n */\n"
     "void api_a_dump(FILE *stream, const struct api_a *obj);\n"
 )

@@ -27,22 +27,22 @@ _Static_assert(offsetof({{ record | tag }} {{ record.name }}, {{ field.name }}) 
 int
 main(int argc, char **argv)
 {
-	int flags = {{ PREFIX }}_PR_YAML;
+	struct {{ project }}_pr_opts opts = { {{ PROJECT }}_PR_YAML, 0, false};
 
 	if (argc > 1 && !strcmp(argv[1], "json")) {
-		flags = {{ PREFIX }}_PR_JSON;
+		opts.format = {{ PROJECT }}_PR_JSON;
 	}
-	(void)flags;
+	(void)opts;
 {%- for record in complete %}
 
 	{
 		{{ record | tag }} {{ record.name }} obj;
 
 		memset(&obj, 0, sizeof(obj));
-		if (flags == {{ PREFIX }}_PR_YAML) {
+		if (opts.format == {{ PROJECT }}_PR_YAML) {
 			printf("---\n");
 		}
-		if ({{ record.name }}_fpr(stdout, &obj, {% if record | counted %}sizeof(obj), {% endif %}flags) < 0) {
+		if ({{ record.name }}_fpr(stdout, &obj, {% if record | counted %}sizeof(obj), {% endif %}&opts) < 0) {
 			return 1;
 		}
 	}

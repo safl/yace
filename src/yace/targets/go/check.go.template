@@ -27,20 +27,20 @@ const (
 {%- endif %}
 
 func main() {
-	flags := {{ package }}.{{ PREFIX }}_PR_YAML
+	opts := {{ package }}.{{ PrOpts }}{Format: {{ package }}.{{ PREFIX }}_PR_YAML}
 	if len(os.Args) > 1 && os.Args[1] == "json" {
-		flags = {{ package }}.{{ PREFIX }}_PR_JSON
+		opts.Format = {{ package }}.{{ PREFIX }}_PR_JSON
 	}
-	for _, fpr := range []func(io.Writer, int) error{
+	for _, fpr := range []func(io.Writer, {{ package }}.{{ PrOpts }}) error{
 {%- for record in printable %}
 		new({{ package }}.{{ namer.type_name(record) }}).{{ fpr(record) }},
 {%- endfor %}
 {%- if printable %}
 	{% endif %}} {
-		if flags == {{ package }}.{{ PREFIX }}_PR_YAML {
+		if opts.Format == {{ package }}.{{ PREFIX }}_PR_YAML {
 			fmt.Println("---")
 		}
-		if err := fpr(os.Stdout, flags); err != nil {
+		if err := fpr(os.Stdout, opts); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
