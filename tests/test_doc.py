@@ -110,3 +110,16 @@ def test_a_repeated_tag_keeps_its_sentences_and_lists_its_references():
         "see": "put(), reap()",
         "nullable": "a b",
     }
+
+
+def test_reserved_is_read_anywhere_in_a_comment_and_not_kept_in_its_text():
+    for raw in (
+        "///< Reserved, bytes 7:4 @reserved",
+        "///< @reserved Reserved, bytes 7:4",
+        "/** Reserved, bytes 7:4\n * \\reserved\n */",
+    ):
+        parsed = doc.parse(raw)
+        assert parsed.brief == "Reserved, bytes 7:4"
+        assert parsed.tags == {"reserved": ""}
+    assert not doc.parse("///< @reserved").is_empty()
+    assert doc.parse("///< See foo@reserved.org").tags == {}

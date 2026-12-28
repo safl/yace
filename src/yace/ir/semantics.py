@@ -67,6 +67,13 @@ comment of the function:
   its types, which may be outside the C subset, such as the ``FILE *`` of a
   printer. The tag takes no text.
 
+One tag is of a member of a record, not of a function:
+
+``@reserved``
+  The member is reserved. It keeps its place in the layout and its accessors,
+  and the pretty-printers leave it out. The tag is read anywhere in the
+  member's comment, as in ``///< Reserved, bytes 7:4 @reserved``.
+
 A ``void *`` parameter right after a callback is the callback's context, as the
 callback-context rule requires; a returned ``const char *`` is borrowed, as the
 string-return rule requires.
@@ -452,6 +459,18 @@ class Semantics(object):
                     f"'{name}': {text} is in the comment of no function",
                     cursor,
                 )
+        others = [entity, *(getattr(entity, "members", None) or [])]
+        if any("reserved" in e.doc.tags for e in others if hasattr(e, "doc")):
+            self.unreserved(name, cursor)
+
+    def unreserved(self, name, cursor):
+        """Report a @reserved in the comment of what is not a member of a record"""
+
+        self.report(
+            "annotation",
+            f"'{name}': @reserved is in the comment of no member of a record",
+            cursor,
+        )
 
     def typedef(self, typedef: decls.Typedef, cursor):
         func = self.callback(typedef.typ)
@@ -476,6 +495,8 @@ class Semantics(object):
         def names(tag: str) -> List[str]:
             return tags.get(tag, "").split()
 
+        if "reserved" in tags:
+            self.unreserved(func.name, cursor)
         if (
             isinstance(func.ret, types.Pointer)
             and isinstance(func.ret.to, types.Builtin)

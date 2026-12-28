@@ -136,6 +136,26 @@ implement to varying degrees. How layout and calling conventions bear on a
 binding, and what **yace** does with records by value, bit-fields and packed
 records, is in :ref:`sec-ir-background`.
 
+Reserved members
+----------------
+
+A member that is reserved, such as the reserved bytes of a log page, holds the
+place of what a later revision may define. ``@reserved``, anywhere in the
+comment of the member, says so::
+
+  /**
+   * A log page
+   */
+  struct foo_log {
+	uint32_t count;    ///< Number of entries
+	uint8_t rsvd4[60]; ///< Reserved, bytes 63:4 @reserved
+  };
+
+The pretty-printers of every target leave the member out, also where the record
+is a member or an array element of another. In Python, ``to_dict()`` and
+``repr()`` leave it out too. The member keeps its place in the layout, which the
+checks assert, and can be read and written as any other member.
+
 Fields of bits
 --------------
 

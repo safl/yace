@@ -431,9 +431,9 @@ class Printer(object):
         return typ
 
     def named(self, record) -> list:
-        """The fields printed: those with a name, not padding bit-fields"""
+        """The fields printed"""
 
-        return [f for f in record.fields if f.name]
+        return [f for f in record.fields if f.printed]
 
     def value(self, typ, expr: str, depth: int = 0, packed: bool = False) -> List[str]:
         """Statements printing 'expr'; of a field of a 'packed' record, a record

@@ -341,6 +341,7 @@ class _Record(object):
     _yace_name = ""
     _yace_masks = {}  # the parts of each field of bits: name, mask and shift
     _yace_enums = {}  # the enum of each field typed as one
+    _yace_reserved = ()  # the fields that are not printed
     _yace_attrs = {}  # the attribute of each field that Python cannot spell
 
     def to_dict(self):
@@ -350,8 +351,8 @@ class _Record(object):
         cls = _builtins.type(self)
         found = {}
         for name, ctype, *_ in cls._fields_:
-            if not name:
-                continue  # a padding bit-field
+            if not name or name in cls._yace_reserved:
+                continue  # a padding bit-field, or reserved
             value = _plain(ctype, _builtins.getattr(self, name))
             if name in cls._yace_masks:
                 value = _Bits(
@@ -390,12 +391,15 @@ class _Record(object):
         return f"{self._yace_name}:\n{_yaml(_Record.to_dict(self), 2)}"
 
     def __repr__(self):
-        """A call of the constructor with each field by name. A union shows
-        every member, as the one in use is not known."""
+        """A call of the constructor with each field by name, but those that
+        are reserved. A union shows every member, as the one in use is not
+        known."""
 
         cls = _builtins.type(self)
         fields = []
         for name, *_ in cls._fields_:
+            if name in cls._yace_reserved:
+                continue
             value = _builtins.getattr(self, name)
             attr = cls._yace_attrs.get(name, name)
             fields.append(f"{attr}={_repr(value, cls._yace_enums.get(name))}")
@@ -472,6 +476,10 @@ class {{ namer(record.name) }}(ctypes.{{ "Union" if record | is_union else "Stru
         "{{ field.name }}": ({% for mask in field.masks %}("{{ mask.name }}", {{ "%#x" % mask.value }}, {{ mask.lo }}), {% endfor %}),
 {%- endfor %}
     }
+{%- endif %}
+{%- set reserved = record.fields | selectattr("reserved") | map(attribute="name") | list %}
+{%- if reserved %}
+    _yace_reserved = ({% for name in reserved %}"{{ name }}", {% endfor %})
 {%- endif %}
 {%- set enums_of = namer.enum_fields(record) %}
 {%- if enums_of %}

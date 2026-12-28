@@ -336,7 +336,7 @@ class Printer(object):
     def body(self, record) -> List[str]:
         """The statements printing the named fields of 'record', at 'obj'"""
 
-        named = [f for f in record.fields if f.name]  # not padding bit-fields
+        named = [f for f in record.fields if f.printed]
         if not named:
             return ["(void)obj;"]
 

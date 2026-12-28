@@ -24,6 +24,9 @@ REFERENCE = re.compile(r"\s*[@\\](%s)\{([^}]*)\}" % "|".join(REFERENCES))
 # A command of REFERENCES, also one without the parameter in braces
 MARKER = re.compile(r"[@\\](%s)\b(?:\{([^}]*)\})?" % "|".join(REFERENCES))
 
+# A tag of a member of a record, read anywhere in its comment and not kept in the text
+RESERVED = re.compile(r"(?:^|\s+)[@\\]reserved(?=\s|$)")
+
 # The start of a Doxygen list item, which the description keeps on its own line
 LIST_ITEM = re.compile(r"^(?:[-*+]|-#|\d+\.)\s")
 
@@ -128,7 +131,8 @@ def parse(raw) -> Doc:
     tagged: List[List[str]] = []  # [tag, name, text]
     in_tag = False
     directions = {}
-    for line in strip_markers(raw).splitlines():
+    text, reserved = RESERVED.subn("", strip_markers(raw))
+    for line in text.splitlines():
         match = TAG.match(line.strip())
         if match and match.group(1) in REFERENCES:
             # A wrapped line of the tag before, or else a line of a paragraph
@@ -161,7 +165,7 @@ def parse(raw) -> Doc:
 
     paragraphs = [para for para in paragraphs if para]
 
-    doc = Doc()
+    doc = Doc(tags={"reserved": ""} if reserved else {})
     for tag, name, text in tagged:
         if tag in STRUCTURAL_TAGS:
             continue

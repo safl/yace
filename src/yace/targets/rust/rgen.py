@@ -371,9 +371,9 @@ class Printer(object):
         return f"yace_pp::bits({args})"
 
     def fields(self, record) -> list:
-        """Return the named fields, which leaves out padding bit-fields"""
+        """Return the fields printed"""
 
-        return [f for f in record.fields if f.name]
+        return [f for f in record.fields if f.printed]
 
     def head(self, record) -> List[str]:
         """Return the statement binding 'bytes' to the bytes of a blob"""
@@ -426,6 +426,8 @@ class Printer(object):
         return self.expr_of(record, field)
 
     def yaml_body(self, record) -> List[str]:
+        if not self.fields(record):
+            return ["let _ = (w, indent);"]
         lines = self.head(record)
         for field in self.fields(record):
             expr = self.expr_of(record, field)

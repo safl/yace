@@ -410,9 +410,9 @@ class Printer(object):
         return f"yace_pp.bits({args})"
 
     def fields(self, record) -> list:
-        """Return the named fields, which leaves out padding bit-fields"""
+        """Return the fields printed"""
 
-        return [f for f in record.fields if f.name]
+        return [f for f in record.fields if f.printed]
 
     def expr_of(self, record, field) -> str:
         """Return the expression of 'field', not a bit-field; a copy from the
@@ -459,6 +459,8 @@ class Printer(object):
         return used(lines)
 
     def yaml_body(self, record) -> List[str]:
+        if not self.fields(record):
+            return [f"_ = {name};" for name in ("self", "w", "indent")]
         lines = []
         for field in self.fields(record):
             expr = self.expr_of(record, field)

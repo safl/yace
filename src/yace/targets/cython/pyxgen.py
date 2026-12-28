@@ -1167,6 +1167,9 @@ class Renderer(object):
             f'("{f.name}", "{self.attr(f.name, record)}")' for f in fields
         )
         lines.append(f"    _yace_fields = ({pairs}{',' if len(fields) == 1 else ''})")
+        reserved = tuple(f.name for f in fields if f.reserved)
+        if reserved:
+            lines.append(f"    _yace_reserved = {reserved!r}")
         kinds = {f.name: self.kind(f.typ) for f in fields if self.kind(f.typ)}
         if kinds:
             lines.append(f"    _yace_kinds = {kinds!r}")
