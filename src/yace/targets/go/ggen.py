@@ -766,9 +766,9 @@ class Printer(object):
         return lines + ["out = append(out, '}')"]
 
     def named(self, record) -> list:
-        """Return the named fields, which leaves out padding bit-fields"""
+        """Return the fields printed"""
 
-        return [f for f in record.fields if f.name]
+        return [f for f in record.fields if f.printed]
 
     def bits(self, field) -> str:
         """Return the expression that reads the bit-field 'field' from the

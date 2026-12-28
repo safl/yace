@@ -868,6 +868,7 @@ class _HeaderParser(object):
                         f"field '{child.spelling}' of '{name}' is a flexible array",
                         child,
                     )
+                found_doc = self.doc_of(child)
                 offset = child.get_field_offsetof()
                 fields.append(
                     decls.Field(
@@ -875,7 +876,8 @@ class _HeaderParser(object):
                         typ=typ,
                         bits=bits,
                         offset=offset if offset >= 0 else None,
-                        doc=self.doc_of(child),
+                        reserved="reserved" in found_doc.tags,
+                        doc=found_doc,
                     )
                 )
                 continue

@@ -103,7 +103,15 @@ class Field(Node):
     bits: Optional[int] = None  # the width of a bit-field
     offset: Optional[int] = None  # in bits, from the start of the record
     masks: List[Mask] = []  # the named parts of an integer field, by bit
+    reserved: bool = False  # documented @reserved: laid out, but not printed
     doc: Doc = Doc()
+
+    @property
+    def printed(self) -> bool:
+        """Whether the pretty-printers print the field: neither a padding
+        bit-field, which has no name, nor a reserved field"""
+
+        return bool(self.name) and not self.reserved
 
 
 class Struct(Node):

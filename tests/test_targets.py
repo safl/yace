@@ -2,12 +2,24 @@
 #
 # SPDX-License-Identifier: GPL-2.0-only
 
+import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 
-from tests.conftest import HEADERS, needs_go
+import pytest
+import yaml
+
+from tests.conftest import (
+    HEADERS,
+    needs_cargo,
+    needs_cc,
+    needs_cython,
+    needs_go,
+    needs_zig,
+)
 from yace import formatter
 from yace.compiler import process
 from yace.ir import decls
@@ -249,3 +261,74 @@ def test_every_target_builds_an_out_array_of_handles(parse, tmp_path):
     assert [
         f for f in failures if "toolchain" not in f and "no compiler" not in f
     ] == []
+
+
+RESERVED = (
+    "#include <stdint.h>\n"
+    "/** Format */\nstruct __attribute__((packed)) api_format {\n"
+    "\tuint8_t ds; ///< Data Size, byte 0\n"
+    "\tuint8_t rsvd1[14]; ///< Reserved, bytes 14:1 @reserved\n"
+    "\tuint8_t at; ///< Attributes, byte 15\n};\n"
+    "/** Nothing yet */\nstruct api_none {\n"
+    "\tuint32_t rsvd0; ///< Reserved, bytes 3:0 @reserved\n};\n"
+    "/** Identify */\nstruct api_idfy {\n"
+    "\tuint8_t rsvd0; ///< Reserved, byte 0 @reserved\n"
+    "\tuint8_t nf; ///< Number of Formats, byte 1\n"
+    "\tuint16_t rsvd2; ///< Reserved, bytes 3:2 @reserved\n"
+    "\tstruct api_none none; ///< None, bytes 7:4\n"
+    "\tstruct api_format f[2]; ///< Formats, bytes 39:8\n};\n"
+)
+RESERVED_PRINTED = [
+    {"api_format": {"ds": 0, "at": 0}},
+    {"api_none": None},
+    {"api_idfy": {"nf": 0, "none": None, "f": [{"ds": 0, "at": 0}] * 2}},
+]
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        pytest.param("capi", marks=needs_cc),
+        "python",
+        pytest.param("cython", marks=needs_cython),
+        pytest.param("cpp", marks=needs_cc),
+        pytest.param("rust", marks=needs_cargo),
+        pytest.param("zig", marks=needs_zig),
+        pytest.param("go", marks=needs_go),
+    ],
+)
+def test_reserved_members_are_laid_out_and_not_printed(parse, tmp_path, target):
+    model, diagnostics = parse(RESERVED)
+    assert diagnostics == []
+    assert process(model, [target], tmp_path) == []
+
+    printed = (tmp_path / target / "check.yaml").read_text()
+    assert list(yaml.safe_load_all(printed)) == RESERVED_PRINTED
+    lines = (tmp_path / target / "check.json").read_text().splitlines()
+    assert [json.loads(line) for line in lines] == [
+        {"ds": 0, "at": 0},
+        {},
+        {"nf": 0, "none": {}, "f": [{"ds": 0, "at": 0}] * 2},
+    ]
+
+
+def test_the_generated_c_header_keeps_the_reserved_tag(parse, tmp_path):
+    model, _ = parse(RESERVED)
+    process(model, ["capi"], tmp_path)
+    header = (tmp_path / "capi" / "libapi.h").read_text()
+    assert re.search(r"rsvd2; +///< Reserved, bytes 3:2 @reserved\n", header)
+
+
+def test_reserved_on_what_is_no_member_of_a_record_is_reported(parse):
+    _, diagnostics = parse(
+        "/** S @reserved */\nstruct api_s {\n\tint x; ///< X\n};\n"
+        "/** E */\nenum api_e {\n\tAPI_E_A = 1, ///< A @reserved\n};\n"
+        "/** F @reserved */\nint api_f(void);\n"
+    )
+    assert [(d.rule, d.message) for d in diagnostics] == [
+        (
+            "annotation",
+            f"'{name}': @reserved is in the comment of no member of a record",
+        )
+        for name in ("api_s", "api_e", "api_f")
+    ]

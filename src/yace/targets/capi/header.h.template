@@ -56,7 +56,7 @@ typedef {{ entity.typ | decl(entity.name) }};
 {{ record.doc | docblock }}
 {{ record | tag }} {% if record.packed %}__attribute__((packed)) {% endif %}{{ record.name }} {
 {%- for field in record.fields %}
-	{{ field | field_decl }};{% if field.doc.brief %} ///< {{ field.doc.brief | comment }}{% endif %}
+	{{ field | field_decl }};{% if field.doc.brief or field.reserved %} ///<{% endif %}{% if field.doc.brief %} {{ field.doc.brief | comment }}{% endif %}{% if field.reserved %} @reserved{% endif %}
 {%- endfor %}
 };
 {%- endfor %}
