@@ -78,6 +78,7 @@ class Python(Target):
             keep_trailing_newline=True,
         )
         env.filters.update(
+            counted=decls.counted,
             define_value=define_value,
             docstring=pygen.docstring,
             ident=pygen.ident,

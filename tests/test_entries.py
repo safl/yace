@@ -8,8 +8,10 @@ checks, and what the printers print of the entries that follow a record
 """
 
 import json
+import os
 import struct
 import subprocess
+import sys
 
 import pytest
 import yaml
@@ -131,6 +133,31 @@ def test_the_c_printers_print_the_entries_that_fit(parse, tmp_path, form):
     cmd += ["-I", str(tmp_path), "-I", str(out / "capi_pp"), str(main), *pp]
     subprocess.run([*cmd, "-o", str(tmp_path / "main")], check=True)
     run = subprocess.run([str(tmp_path / "main")], capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
+    assert_printed(run.stdout)
+
+
+def test_the_ctypes_printers_print_the_entries_that_fit(parse, tmp_path):
+    model, _ = parse(ENTRIES)
+    assert process(model, ["python"], tmp_path) == []
+    cases = [(f"Api{name.capitalize()}", data) for name, data, _ in CASES]
+    main = (
+        "import ctypes, api\n"
+        f"CASES = {cases!r}\n"
+        "def show(flags):\n"
+        "    for name, data in CASES:\n"
+        "        cls = getattr(api, name)\n"
+        "        buf = ctypes.create_string_buffer(data, max(len(data), 8))\n"
+        "        obj = ctypes.cast(buf, ctypes.POINTER(cls))\n"
+        "        if not flags & api.API_PR_JSON: print('---')\n"
+        "        cls.pr(obj, flags, nbytes=len(data))\n"
+        "show(api.API_PR_YAML)\nprint('===')\nshow(api.API_PR_JSON)\n"
+        "assert api.ApiLast(n=1).to_dict() == {'n': 1, 'r': None}\n"
+    )
+    env = {**os.environ, "PYTHONPATH": str(tmp_path / "python")}
+    run = subprocess.run(
+        [sys.executable, "-c", main], capture_output=True, text=True, env=env
+    )
     assert run.returncode == 0, run.stderr
     assert_printed(run.stdout)
 

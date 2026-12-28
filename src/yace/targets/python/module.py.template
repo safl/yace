@@ -293,13 +293,55 @@ def _plain(ctype, value):
             return _str_out(raw.split(b"\0", 1)[0])
         return [_plain(ctype._type_, item) for item in value]
     if _builtins.issubclass(ctype, _Record):
-        return _Record.to_dict(value)
+        return _Record.to_dict(value, ctypes.sizeof(value))
     if _builtins.issubclass(ctype, (ctypes._Pointer, ctypes._CFuncPtr)):
         addr = ctypes.cast(value, ctypes.c_void_p).value
         return None if not addr else f"0x{addr:x}"
     if _builtins.issubclass(ctype, (ctypes.Structure, ctypes.Union)):
         return None
     return value
+
+
+def _element(cls, name):
+    """The C type of an element of the array 'name' of the record 'cls'"""
+
+    return _builtins.next(ctype for field, ctype, *_ in cls._fields_ if field == name)._type_
+
+
+def _length(record, nbytes):
+    """The size of 'record' with its entries, at most 'nbytes'"""
+
+    cls = _builtins.type(record)
+    if not cls._yace_counted:
+        return ctypes.sizeof(cls)
+    name, length, last, _ = cls._yace_counted
+    size = ctypes.sizeof(_element(cls, name))
+    count = _builtins.getattr(record, length) + last
+    return _builtins.min(_builtins.getattr(cls, name).offset + count * size, nbytes)
+
+
+def _entries(record, nbytes):
+    """The entries of the flexible array of 'record', as plain values: as many
+    as its length says and as the 'nbytes' of the record have room for"""
+
+    cls = _builtins.type(record)
+    name, length, last, entry = cls._yace_counted
+    offset = _builtins.getattr(cls, name).offset
+    count, room = _builtins.getattr(record, length) + last, nbytes - offset
+    at = ctypes.addressof(record) + offset
+    if entry is None:
+        elem = _element(cls, name)
+        count = _builtins.min(count, room // ctypes.sizeof(elem))
+        if not count:
+            return "" if elem is ctypes.c_char else []
+        return _plain(elem * count, (elem * count).from_address(at))
+    found = []
+    while _builtins.len(found) < count and room >= ctypes.sizeof(entry):
+        item = entry.from_address(at)
+        size = _length(item, room)
+        found.append(_Record.to_dict(item, size))
+        at, room = at + size, room - size
+    return found
 
 
 class _Bits(_builtins.dict):
@@ -342,17 +384,23 @@ class _Record(object):
     _yace_masks = {}  # the parts of each field of bits: name, mask and shift
     _yace_enums = {}  # the enum of each field typed as one
     _yace_reserved = ()  # the fields that are not printed
+    _yace_counted = ()  # the flexible array, its length, 1 if 0's based, its entry
     _yace_attrs = {}  # the attribute of each field that Python cannot spell
 
-    def to_dict(self):
+    def to_dict(self, nbytes=None):
         """The fields, by name, as plain values: pointers as hex strings, a
-        field of bits as its value and its parts"""
+        field of bits as its value and its parts. The entries that follow the
+        record in memory are read where 'nbytes' gives the size of the record
+        with its entries, and are None otherwise."""
 
         cls = _builtins.type(self)
         found = {}
         for name, ctype, *_ in cls._fields_:
             if not name or name in cls._yace_reserved:
                 continue  # a padding bit-field, or reserved
+            if cls._yace_counted and name == cls._yace_counted[0]:
+                found[name] = None if nbytes is None else _entries(self, nbytes)
+                continue
             value = _plain(ctype, _builtins.getattr(self, name))
             if name in cls._yace_masks:
                 value = _Bits(
@@ -363,8 +411,9 @@ class _Record(object):
         return found
 
     @classmethod
-    def fpr(cls, stream, obj, flags={{ PREFIX }}_PR_DEF):
-        """Print 'obj', a record, a pointer to one, or None, to 'stream'
+    def fpr(cls, stream, obj, flags={{ PREFIX }}_PR_DEF, nbytes=None):
+        """Print 'obj', a record, a pointer to one, or None, to 'stream'; 'nbytes'
+        is the size of the record with its entries, as to_dict() takes it
 
         Returns:
             The number of characters written
@@ -372,20 +421,22 @@ class _Record(object):
 
         if _builtins.isinstance(obj, ctypes._Pointer):
             obj = obj.contents if obj else None
+        if obj is not None and nbytes is not None and nbytes < ctypes.sizeof(obj):
+            obj = None
         if flags & {{ PREFIX }}_PR_JSON:
-            text = _json.dumps(None if obj is None else _Record.to_dict(obj)) + "\n"
+            text = _json.dumps(None if obj is None else _Record.to_dict(obj, nbytes)) + "\n"
         elif obj is None:
             text = f"{cls._yace_name}: ~\n"
         else:
-            text = f"{cls._yace_name}:\n{_yaml(_Record.to_dict(obj), 2)}"
+            text = f"{cls._yace_name}:\n{_yaml(_Record.to_dict(obj, nbytes), 2)}"
         stream.write(text)
         return _builtins.len(text)
 
     @classmethod
-    def pr(cls, obj, flags={{ PREFIX }}_PR_DEF):
+    def pr(cls, obj, flags={{ PREFIX }}_PR_DEF, nbytes=None):
         """Print 'obj' to stdout, as fpr()"""
 
-        return _Record.fpr.__func__(cls, _sys.stdout, obj, flags)
+        return _Record.fpr.__func__(cls, _sys.stdout, obj, flags, nbytes)
 
     def __str__(self):
         return f"{self._yace_name}:\n{_yaml(_Record.to_dict(self), 2)}"
@@ -480,6 +531,10 @@ class {{ namer(record.name) }}(ctypes.{{ "Union" if record | is_union else "Stru
 {%- set reserved = record.fields | selectattr("reserved") | map(attribute="name") | list %}
 {%- if reserved %}
     _yace_reserved = ({% for name in reserved %}"{{ name }}", {% endfor %})
+{%- endif %}
+{%- set array = record | counted %}
+{%- if array %}
+    _yace_counted = ("{{ array.name }}", "{{ array.length }}", {{ array.last | int }}, {{ namer(array.entry) if array.entry else "None" }})
 {%- endif %}
 {%- set enums_of = namer.enum_fields(record) %}
 {%- if enums_of %}
