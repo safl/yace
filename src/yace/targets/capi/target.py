@@ -205,6 +205,7 @@ class CAPI(Target):
             # What the format enum and the options of the printers are named by
             "PROJECT": prefix,
             "project": cgen.c_ident(model.meta.prefix),
+            "shared": False,
             "guard": f"LIB{prefix}_H",
             "api_header": f"lib{model.meta.prefix}.h",
             "includes": [
@@ -357,21 +358,28 @@ class CAPIPP(CAPI):
     printers in the header, static inline, and the helpers they call, static,
     and emits no ``<prefix>_pp.c``. The helpers are under one include guard,
     so that the headers of several runs can be included together; each run
-    needs a prefix of its own."""
+    needs a prefix of its own.
+
+    The option ``project`` names the enum of the output formats and the struct
+    of the options, ``<project>_pr`` and ``<project>_pr_opts``, in place of the
+    prefix, so that several runs share them."""
 
     NAME = "capi_pp"
-    OPTIONS = {"form": ("library", "header")}
+    OPTIONS = {"form": ("library", "header"), "project": ()}
     # GNU C11: the check program is compiled with the API's own headers
     CFLAGS = ["-std=gnu11", "-O2", "-Wall", "-Wextra", "-Werror"]
 
     @staticmethod
-    def context(model: Model, form: str = "library") -> dict:
+    def context(model: Model, form: str = "library", project: str = "") -> dict:
         context = CAPI.context(model)
         prefix = context["PREFIX"]
         context.update(
             guard=f"LIB{prefix}_PP_H",
             api_header=f"lib{model.meta.prefix}_pp.h",
+            shared=True,
         )
+        if project:
+            context.update(PROJECT=project.upper(), project=project)
         if form == "header":
             context.update(
                 header_form=True,
@@ -382,7 +390,7 @@ class CAPIPP(CAPI):
         return context
 
     def context_of(self, model: Model) -> dict:
-        return self.context(model, self.options["form"])
+        return self.context(model, self.options["form"], self.options["project"])
 
     def sources(self, model: Model) -> list:
         if self.options["form"] == "header":

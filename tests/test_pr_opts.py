@@ -4,7 +4,7 @@
 
 """
 The options of the pretty-printers, the format, the indent and hexadecimal, which
-print the same in every target
+print the same in every target, and the names that several runs of capi_pp share
 """
 
 import json
@@ -116,18 +116,18 @@ def test_the_hexadecimal_output_reads_as_the_same_values():
 def test_the_c_printers_take_the_options(parse, tmp_path, form):
     model, _ = parse(OPTS)
     out = tmp_path / "out"
-    options = {"capi_pp": {"form": form}}
+    options = {"capi_pp": {"form": form, "project": "own"}}
     assert process(model, ["capi_pp"], out, include=[tmp_path], options=options) == []
 
     main = tmp_path / "main.c"
     main.write_text(
         "#include <string.h>\n#include <libapi_pp.h>\n"
         f"static const uint8_t bytes[] = {{{BYTES}}};\n"
-        "int\nmain(void)\n{\n\tstruct api_pr_opts opts = {API_PR_JSON, 4, true};\n"
+        "int\nmain(void)\n{\n\tstruct own_pr_opts opts = {OWN_PR_JSON, 4, true};\n"
         "\tstruct api_o o;\n\n\tmemcpy(&o, bytes, sizeof(o));\n"
-        "\tapi_o_pr(&o, &opts);\n\topts.format = API_PR_DEF;\n\tapi_o_pr(&o, &opts);\n"
-        "\topts.format = API_PR_JSON;\n\tapi_o_pr(NULL, &opts);\n"
-        "\topts.format = API_PR_YAML;\n\tapi_o_pr(NULL, &opts);\n"
+        "\tapi_o_pr(&o, &opts);\n\topts.format = OWN_PR_DEF;\n\tapi_o_pr(&o, &opts);\n"
+        "\topts.format = OWN_PR_JSON;\n\tapi_o_pr(NULL, &opts);\n"
+        "\topts.format = OWN_PR_YAML;\n\tapi_o_pr(NULL, &opts);\n"
         "\tapi_in_pr(&o.in, NULL);\n\treturn 0;\n}\n"
     )
     pp = [str(out / "capi_pp" / "api_pp.c")] if form == "library" else []
@@ -242,6 +242,41 @@ def test_the_go_printers_take_the_options(parse, tmp_path):
         imports=("os", "unsafe"),
     )
     assert run_go(tmp_path, main) == PRINTED + NULLS
+
+
+@needs_cc
+@pytest.mark.parametrize("compiler", ["cc", "c++"])
+def test_the_printer_headers_of_a_project_share_the_options(parse, tmp_path, compiler):
+    """Two headers of one project and one of another in a single file: each project
+    has its own format enum and options, defined once"""
+
+    dirs = []
+    for name, project in (("a", "own"), ("b", "own"), ("c", "")):
+        text = f"/** S */\nstruct {name}_s {{\n\tint v; ///< V\n}};\n"
+        model, _ = parse(text, f"{name}.h")
+        out = tmp_path / f"out_{name}"
+        options = {"capi_pp": {"form": "header"}}
+        if project:
+            options["capi_pp"]["project"] = project
+        assert (
+            process(model, ["capi_pp"], out, include=[tmp_path], options=options) == []
+        )
+        dirs.append(out / "capi_pp")
+
+    main = tmp_path / ("main.c" if compiler == "cc" else "main.cpp")
+    main.write_text(
+        "#include <liba_pp.h>\n#include <libb_pp.h>\n#include <libc_pp.h>\n"
+        "int\nmain(void)\n{\n\tstruct own_pr_opts own = {OWN_PR_JSON, 0, true};\n"
+        "\tstruct c_pr_opts other = {C_PR_JSON, 0, false};\n"
+        "\tstruct a_s a = {10};\n\tstruct b_s b = {11};\n\tstruct c_s c = {12};\n\n"
+        "\ta_s_pr(&a, &own);\n\tb_s_pr(&b, &own);\n\tc_s_pr(&c, &other);\n"
+        "\treturn 0;\n}\n"
+    )
+    cmd = [compiler, "-Wall", "-Wextra", "-Werror", str(main)]
+    cmd += [f"-I{path}" for path in [tmp_path, *dirs]]
+    subprocess.run([*cmd, "-o", str(tmp_path / "main")], check=True)
+    run = subprocess.run([str(tmp_path / "main")], capture_output=True, text=True)
+    assert run.stdout == '{"v": "0xa"}\n{"v": "0xb"}\n{"v": 12}\n'
 
 
 def test_a_struct_named_as_the_options_is_skipped(parse):

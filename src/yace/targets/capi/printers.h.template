@@ -1,4 +1,8 @@
-/**
+{% if shared %}/* The first printer header of the project defines these for all of them */
+#ifndef {{ PROJECT }}_PR_OPTS
+#define {{ PROJECT }}_PR_OPTS
+
+{% endif %}/**
  * Output formats of the pretty-printers
  */
 enum {{ project }}_pr {
@@ -16,6 +20,10 @@ struct {{ project }}_pr_opts {
 	uint32_t indent; ///< Spaces before each line of YAML; JSON has none
 	bool hex;        ///< Print integers in hexadecimal, in JSON as strings
 };
+{%- if shared %}
+
+#endif /* {{ PROJECT }}_PR_OPTS */
+{%- endif %}
 {%- for record in complete %}
 
 /**

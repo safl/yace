@@ -105,6 +105,12 @@ optimize, at ``-O0``. The helpers are under the include guard
 ``YACE_PP_HELPERS``, so a file can include the printer headers of several runs
 of yace, as long as each run has a prefix of its own.
 
+The option ``project``, ``--target-option capi_pp.project=foo``, names the
+formats and the options in place of the prefix: ``enum foo_pr``,
+``FOO_PR_JSON`` and ``struct foo_pr_opts``. The runs of one project then share
+them, under the include guard ``FOO_PR_OPTS``, and one variable holds the
+options of every printer of the project.
+
 Example
 -------
 
