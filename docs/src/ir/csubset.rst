@@ -156,6 +156,57 @@ is a member or an array element of another. In Python, ``to_dict()`` and
 ``repr()`` leave it out too. The member keeps its place in the layout, which the
 checks assert, and can be read and written as any other member.
 
+Entries that follow a record
+----------------------------
+
+A log page is often a header followed by entries, as many as a member of the
+header says. In C, the entries are a flexible array member, whose length C does
+not state. The comment of the array names the member that holds the length::
+
+  /**
+   * A log page
+   */
+  struct __attribute__((packed)) foo_log {
+	uint32_t count;            ///< Number of entries
+	struct foo_entry entries[]; ///< The entries @len_at{count}
+  };
+
+``@len_at{count}`` says that ``count`` is the number of entries.
+``@last_at{count}`` says that ``count`` is the index of the last entry, one less
+than their number, which the NVMe specifications call a 0's based value. The
+member is an unsigned integer of the same record.
+
+Where the size of an entry varies, because the entry itself ends in such an
+array, ISO C does not allow an array of the entries. Declare the array as bytes,
+and name the struct of the entries with ``@entry``::
+
+  /**
+   * A set of ranges
+   */
+  struct __attribute__((packed)) foo_set {
+	uint32_t nranges;          ///< Number of ranges
+	struct foo_range ranges[]; ///< The ranges @len_at{nranges}
+  };
+
+  /**
+   * The sets
+   */
+  struct __attribute__((packed)) foo_sets {
+	uint32_t nsets; ///< Number of sets
+	uint8_t sets[]; ///< The sets @len_at{nsets} @entry{struct foo_set}
+  };
+
+The struct is packed, since an entry may start at any byte, and is defined before
+the record. Its own array has no ``@entry``.
+
+The printers of such a record take the number of bytes at hand, and print as many
+entries as the length says and as the bytes hold. In C, ``foo_log_pr(obj, nbytes,
+flags)`` takes the size of the record with its entries. In Python, ``pr()``,
+``fpr()`` and ``to_dict()`` take it as ``nbytes``, and give ``None`` for the
+entries without it. In Rust, ``pr_bytes()`` and ``fpr_bytes()`` take the bytes as
+a slice, since a reference to the record does not reach the entries. The printers
+of C++, Cython, Zig and Go do not print the entries.
+
 Fields of bits
 --------------
 
