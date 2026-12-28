@@ -16,6 +16,34 @@ and adds the `## X.Y.Z` section to this file. When it lands on `main`,
 request's checks tested, publishes it to PyPI, tags it, and creates the GitHub
 release. Release tags are not pushed by hand.
 
+## 0.15.0
+
+`@reserved`, anywhere in the comment of a member of a record, says that the
+member is reserved, as in `///< Reserved, bytes 63:4 @reserved`. The
+pretty-printers of every target leave the member out, also where the record is
+nested in another, and so do `to_dict()` and `repr()` in Python. The member
+keeps its place in the layout and can be read and written as before.
+`@reserved` in any other comment is reported by the annotation rule.
+
+The pretty-printers take a struct of options in place of `int flags`, so every
+call that passed flags must be changed. In C, `foo_point_pr(&point, NULL)` prints
+the default, YAML, and `struct foo_pr_opts` has the `format`, one of the same
+`FOO_PR_*` values as before, `indent`, the number of spaces before each line of
+YAML, and `hex`, which prints integers in hexadecimal, in JSON as strings.
+Python and Cython take the same as `pr(obj, format, indent=0, hex=False)`, C++ as
+arguments of `yaml()` and `json()`, and Rust, Zig and Go as a struct,
+`FooPrOpts`. With `--target-option capi_pp.project=foo`, the printer headers of
+several runs share one `struct foo_pr_opts` and one `enum foo_pr`.
+
+A flexible array member can say how many entries it has: `@len_at{member}` in
+its comment names the member that holds the count, and `@last_at{member}` the
+one that holds the index of the last entry. `@entry{struct foo_set}` says that an
+array of `uint8_t` holds entries of that struct, whose size may vary. The C,
+Python and Rust printers print the entries that fit in the number of bytes that
+the caller gives, so the C printers of such a record have a new parameter,
+`nbytes`. The other targets print null for the array, as before. A flexible array
+without these tags is still reported.
+
 ## 0.14.6
 
 The ctypes module of the Python target shows a record as the Cython module
