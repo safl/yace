@@ -204,8 +204,12 @@ def test_a_target_option_reaches_its_target(tmp_path):
 def test_a_target_option_not_taken_is_an_error_before_parsing(tmp_path):
     for option, error in [
         ("capi_pp.form", "is not <target>.<key>=<value>"),
-        ("capi_pp.shape=header", "capi_pp takes no option 'shape'; takes: form"),
+        (
+            "capi_pp.shape=header",
+            "capi_pp takes no option 'shape'; takes: form, project",
+        ),
         ("capi_pp.form=both", "capi_pp.form is one of library, header, not 'both'"),
+        ("capi_pp.project=a-b", "capi_pp.project is a C identifier, not 'a-b'"),
         ("capi.form=header", "capi takes no option 'form'; takes: none"),
         ("rust.form=header", "options of targets not emitted: rust"),
     ]:

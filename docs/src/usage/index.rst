@@ -75,7 +75,7 @@ function is reported by the rule ``meta``. The Rust, Zig and Go targets do not
 use ``errmsg``.
 
 A target takes its options as ``--target-option <target>.<key>=<value>``:
-``capi_pp.form``, see :ref:`sec-targets-capi`, and ``cpp.std``, see
+``capi_pp.form`` and ``capi_pp.project``, see :ref:`sec-targets-capi`, and ``cpp.std``, see
 :ref:`sec-targets-cpp-std`.
 
 Example
