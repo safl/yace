@@ -33,7 +33,12 @@ fn main() -> std::io::Result<()> {
     if flags == {{ PREFIX }}_PR_YAML {
         println!("---");
     }
+{%- if record | counted %}
+    #[allow(unused_unsafe)]
+    unsafe { {{ namer(record.name) }}::pr_bytes(&[0; size_of::<{{ namer(record.name) }}>()], flags)?; }
+{%- else %}
     {{ namer(record.name) }}::pr(Some(&{{ namer(record.name) }}::default()), flags)?;
+{%- endif %}
 {%- endfor %}
 {%- if not printable %}
     let _ = flags;

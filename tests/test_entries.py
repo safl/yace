@@ -16,7 +16,8 @@ import sys
 import pytest
 import yaml
 
-from tests.conftest import needs_cc, needs_cython, needs_go, needs_zig
+from tests.conftest import needs_cargo, needs_cc, needs_cython, needs_go, needs_zig
+from tests.test_rust import run_with_crate
 from yace.compiler import process
 
 # The shapes of xNVMe's log pages: entries counted from one, entries counted from
@@ -160,6 +161,38 @@ def test_the_ctypes_printers_print_the_entries_that_fit(parse, tmp_path):
     )
     assert run.returncode == 0, run.stderr
     assert_printed(run.stdout)
+
+
+@needs_cargo
+def test_the_rust_printers_print_the_entries_that_fit(parse, tmp_path):
+    model, _ = parse(ENTRIES)
+    assert process(model, ["rust"], tmp_path) == []
+    calls = [
+        '    if flags & API_PR_JSON == 0 { println!("---"); }\n'
+        f"    Api{name.capitalize()}::pr_bytes(&{list(data)}, flags)?;\n"
+        for name, data, _ in CASES
+    ]
+    main = (
+        "use api::*;\nfn show(flags: i32) -> std::io::Result<()> {\n"
+        f"{''.join(calls)}    Ok(())\n}}\n"
+        "fn main() -> std::io::Result<()> {\n    show(API_PR_YAML)?;\n"
+        '    println!("===");\n    show(API_PR_JSON)\n}\n'
+    )
+    assert_printed(run_with_crate(tmp_path, main, {"API_NO_LINK": "1"}))
+
+
+@needs_cargo
+def test_printing_bytes_as_a_record_with_a_bool_or_a_string_is_unsafe(parse, tmp_path):
+    model, _ = parse(
+        "#include <stdbool.h>\n#include <stdint.h>\n"
+        "/** B */\nstruct api_b {\n\tuint32_t n; ///< N\n\tbool b; ///< B\n"
+        "\tuint8_t v[]; ///< V @len_at{n}\n};\n"
+        "/** S */\nstruct api_s {\n\tuint64_t n; ///< N\n"
+        "\tconst char *v[]; ///< V @len_at{n}\n};\n"
+    )
+    assert process(model, ["rust"], tmp_path) == []
+    source = "".join(p.read_text() for p in (tmp_path / "rust").rglob("bindings.rs"))
+    assert source.count("pub unsafe fn fpr_bytes") == 2
 
 
 @pytest.mark.parametrize(

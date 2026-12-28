@@ -68,6 +68,7 @@ class Rust(Target):
             keep_trailing_newline=True,
         )
         env.filters.update(
+            counted=decls.counted,
             define_type=rgen.define_type,
             define_value=rgen.define_value,
             ident=rgen.ident,
@@ -121,6 +122,7 @@ class Rust(Target):
             "library": library,
             "namer": namer,
             "printer": printer,
+            "variable": cgen.variable(model),
             "defines": [e for e in entities if isinstance(e, decls.Define)],
             "enums": [e for e in entities if isinstance(e, decls.Enum)],
             "records": records,
