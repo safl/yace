@@ -197,7 +197,8 @@ def define_value(value) -> str:
     return str(value.value)
 
 
-PRINTER_METHODS = {"yace_json", "yace_yaml"}
+PRINTER_METHODS = {"yace_json", "yace_yaml", "yace_json_of", "yace_yaml_of"}
+PRINTER_METHODS |= {"yace_len", "fpr_bytes", "pr_bytes"}
 
 
 def accessors(record, namer: Namer) -> List[str]:
@@ -375,6 +376,113 @@ class Printer(object):
 
         return [f for f in record.fields if f.printed]
 
+    def entries(self, record, field) -> List[str]:
+        """Return the statements printing the entries of the flexible array
+        'field' from 'all', the bytes of the record with its entries"""
+
+        count = f"{place(record, self.length_of(record, field))} as u64"
+        most = "<=" if field.last else "<"
+        if field.entry:
+            name = self.namer(field.entry)
+            entry = self.records[field.entry]
+            counted = decls.counted(entry)
+            size = "v0.yace_len(rest.len())" if counted else f"{SIZE_OF}<{name}>()"
+            loop = [
+                f"let mut rest = &all[{field.offset // 8}..];",
+                "let mut i0 = 0u64;",
+                f"while i0 {most} {count} && rest.len() >= {SIZE_OF}<{name}>() {{",
+                f"    let first = rest.as_ptr() as *const {name};",
+                "    let v0 = std::ptr::read_unaligned(first);",
+                f"    let size = {size};",
+                '    if i0 > 0 { w.write_all(b", ")?; }',
+                (
+                    "    v0.yace_json_of(w, Some(&rest[..size]))?;"
+                    if counted
+                    else "    v0.yace_json(w)?;"
+                ),
+                "    rest = &rest[size..];",
+                "    i0 += 1;",
+                "}",
+            ]
+        else:
+            elem = self.namer.resolve(field.typ.of)
+            rtype = self.namer.rtype(field.typ.of)
+            loop = [
+                f"let rest = &all[{field.offset // 8}..];",
+                f"let fit = (rest.len() / {SIZE_OF}<{rtype}>()) as u64;",
+                f"let count = {count};",
+                f"let count = if count < fit {{ count{' + 1' * field.last} }}"
+                " else { fit } as usize;",
+                f"let first = rest.as_ptr() as *const {rtype};",
+            ]
+            if isinstance(elem, types.Builtin) and elem.name == "char":
+                loop.append(
+                    "yace_pp::strn(w, std::slice::from_raw_parts(first, count))?;"
+                )
+                return self.known(loop)
+            loop += [
+                "for i0 in 0..count {",
+                "    let v0 = std::ptr::read_unaligned(first.add(i0));",
+                '    if i0 > 0 { w.write_all(b", ")?; }',
+                *["    " + line for line in self.value(elem, "v0", 1)],
+                "}",
+            ]
+        return self.known(
+            ['w.write_all(b"[")?;', *loop, 'w.write_all(b"]")?;'],
+        )
+
+    def known(self, lines: List[str]) -> List[str]:
+        """Return 'lines' run where 'all' is given, else printing null"""
+
+        return [
+            "if let Some(all) = all {",
+            *["    " + line for line in lines],
+            "} else {",
+            '    w.write_all(b"null")?;',
+            "}",
+        ]
+
+    def length_of(self, record, field):
+        """Return the member that holds the length of the array 'field'"""
+
+        return next(f for f in record.fields if f.name == field.length)
+
+    def length(self, record) -> List[str]:
+        """Return the body of yace_len(), the size of a record with its
+        entries, at most 'nbytes'"""
+
+        field = decls.counted(record)
+        count = f"{place(record, self.length_of(record, field))} as u64"
+        rtype = self.namer.rtype(field.typ.of)
+        head = (field.offset or 0) // 8
+        return [
+            f"let size = {SIZE_OF}<{rtype}>();",
+            f"let count = {count};",
+            f"let fit = ((nbytes - {head}) / size) as u64;",
+            f"if count {'>=' if field.last else '>'} fit {{",
+            "    return nbytes;",
+            "}",
+            f"{head} + (count as usize{' + 1' * field.last}) * size",
+        ]
+
+    def safe(self, record, unions: "Unions") -> bool:
+        """Return whether the printers read any bytes as 'record' soundly:
+        every bit pattern is a value, and none is a string to follow"""
+
+        def plain(typ) -> bool:
+            typ = self.namer.resolve(typ)
+            if isinstance(typ, types.Array):
+                return plain(typ.of)
+            if isinstance(typ, types.Record):
+                found = self.records.get(typ.name)
+                return found is not None and all(plain(f.typ) for f in found.fields)
+            return not types.is_string(typ) and unions.any_bits(typ)
+
+        array = decls.counted(record)
+        entry = self.records[array.entry] if array.entry else None
+        fields = record.fields + (entry.fields if entry else [])
+        return all(plain(f.typ) for f in fields)
+
     def head(self, record) -> List[str]:
         """Return the statement binding 'bytes' to the bytes of a blob"""
 
@@ -414,6 +522,9 @@ class Printer(object):
             if field.masks:
                 lines += self.parts(field, self.part_of(record, field), "{}", '\\"')
                 continue
+            if field.length:
+                lines += self.entries(record, field)
+                continue
             lines += self.field_value(record, field)
         lines.append('w.write_all(b"}")?;')
         return lines
@@ -439,6 +550,8 @@ class Printer(object):
             lines.append(f'write!(w, "{{:indent$}}{field.name}: ", "")?;')
             if field.masks:
                 lines += self.parts(field, self.part_of(record, field), "{:#x}", "")
+            elif field.length:
+                lines += self.entries(record, field)
             else:
                 lines += self.field_value(record, field)
             lines.append("writeln!(w)?;")

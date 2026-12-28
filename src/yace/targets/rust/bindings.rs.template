@@ -219,10 +219,33 @@ pub type {{ namer(entity.name) }} = {{ namer.rtype(entity.typ) }};
 {%- endfor %}
 {%- for record in printable %}
 {%- set name = namer(record.name) %}
+{%- set array = record | counted %}
+{%- set of = "_of" if array else "" %}
+{%- set all = ", all: Option<&[u8]>" if array else "" %}
 
 impl {{ name }} {
-    #[allow(unused_unsafe)]
+{%- if array %}
     fn yace_json(&self, w: &mut dyn Write) -> io::Result<()> {
+        self.yace_json_of(w, None)
+    }
+
+    fn yace_yaml(&self, w: &mut dyn Write, indent: usize) -> io::Result<()> {
+        self.yace_yaml_of(w, indent, None)
+    }
+{% endif %}
+{%- if record.name in variable %}
+    /// The size of the record with its entries, at most 'nbytes'
+    fn yace_len(&self, nbytes: usize) -> usize {
+{%- for line in printer.length(record) %}
+        {{ line }}
+{%- endfor %}
+    }
+{% endif %}
+    #[allow(unused_unsafe)]
+    fn yace_json{{ of }}(&self, w: &mut dyn Write{{ all }}) -> io::Result<()> {
+{%- if array and not array.printed %}
+        let _ = all;
+{%- endif %}
         unsafe {
 {%- for line in printer.json_body(record) %}
             {{ line }}
@@ -232,7 +255,10 @@ impl {{ name }} {
     }
 
     #[allow(unused_unsafe)]
-    fn yace_yaml(&self, w: &mut dyn Write, indent: usize) -> io::Result<()> {
+    fn yace_yaml{{ of }}(&self, w: &mut dyn Write, indent: usize{{ all }}) -> io::Result<()> {
+{%- if array and not array.printed %}
+        let _ = all;
+{%- endif %}
         unsafe {
 {%- for line in printer.yaml_body(record) %}
             {{ line }}
@@ -240,6 +266,43 @@ impl {{ name }} {
         }
         Ok(())
     }
+{%- if array %}
+{%- set unsafe = "" if printer.safe(record, unions) else "unsafe " %}
+
+    /// Prints the record at the start of 'bytes', with the entries that follow
+    /// it, as fpr() prints a record. The entries printed are as many as
+    /// '{{ array.length }}' says and as 'bytes' holds; 'bytes' shorter than the record
+    /// print as null.
+{%- if unsafe %}
+    ///
+    /// # Safety
+    ///
+    /// The bytes are a value of each member's type, and each string is valid.
+{%- endif %}
+    pub {{ unsafe }}fn fpr_bytes(w: &mut dyn Write, bytes: &[u8], flags: c_int) -> io::Result<()> {
+        if bytes.len() < std::mem::size_of::<Self>() {
+            return Self::fpr(w, None, flags);
+        }
+        let obj = unsafe { std::ptr::read_unaligned(bytes.as_ptr() as *const Self) };
+        if flags & {{ PREFIX }}_PR_JSON != 0 {
+            obj.yace_json_of(w, Some(bytes))?;
+            return w.write_all(b"\n");
+        }
+        w.write_all(b"{{ record.name }}:\n")?;
+        obj.yace_yaml_of(w, 2, Some(bytes))
+    }
+
+    /// Prints 'bytes' to stdout, as fpr_bytes() does
+{%- if unsafe %}
+    ///
+    /// # Safety
+    ///
+    /// As of fpr_bytes()
+{%- endif %}
+    pub {{ unsafe }}fn pr_bytes(bytes: &[u8], flags: c_int) -> io::Result<()> {
+        {{ "unsafe { " if unsafe }}Self::fpr_bytes(&mut io::stdout().lock(), bytes, flags){{ " }" if unsafe }}
+    }
+{%- endif %}
 
     /// Prints 'obj', or null for None, to 'w' as YAML, or as JSON on one line
     /// with {{ PREFIX }}_PR_JSON in 'flags'
