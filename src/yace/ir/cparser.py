@@ -862,13 +862,21 @@ class _HeaderParser(object):
                         ),
                         child,
                     )
-                if isinstance(typ, types.Array) and typ.length is None:
+                found_doc, commands = doc.member(self.doc_of(child))
+                if "len_at" in commands and "last_at" in commands:
+                    self.report(
+                        "annotation",
+                        f"'{name}.{child.spelling}' has both @len_at and @last_at",
+                        child,
+                    )
+                length = commands.get("len_at", commands.get("last_at"))
+                flexible = isinstance(typ, types.Array) and typ.length is None
+                if flexible and length is None:
                     self.report(
                         "flexible-array",
                         f"field '{child.spelling}' of '{name}' is a flexible array",
                         child,
                     )
-                found_doc = self.doc_of(child)
                 offset = child.get_field_offsetof()
                 fields.append(
                     decls.Field(
@@ -876,6 +884,9 @@ class _HeaderParser(object):
                         typ=typ,
                         bits=bits,
                         offset=offset if offset >= 0 else None,
+                        length=length,
+                        last="last_at" in commands and "len_at" not in commands,
+                        entry=commands.get("entry"),
                         reserved="reserved" in found_doc.tags,
                         doc=found_doc,
                     )

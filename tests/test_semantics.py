@@ -586,7 +586,11 @@ def test_an_arrparam_or_marker_in_the_comment_of_no_function_is_reported(parse):
         ("'api_cb': @arrparam vals is in the comment of no function", 15),
         ("'api_cb': @len_at{n} is in the comment of no function", 15),
         ("'api_cb': @nwritten_at is in the comment of no function", 15),
-        ("'api_outer_in': @len_at{b} is in the comment of no function", 20),
+        (
+            "'api_outer_in.a' has @len_at, @last_at or @entry, but is no flexible"
+            " array",
+            20,
+        ),
         ("'api_point': @len_at{x} is in the comment of no function", 4),
         ("'api_point': @nbytes_at{y} is in the comment of no function", 4),
     ]

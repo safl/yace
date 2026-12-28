@@ -248,6 +248,20 @@ yace_pp_bits_end(struct yace_pp *pp)
 }
 {%- endif %}
 
+{%- if "fit" in helpers %}
+
+/* The number of entries of 'size' bytes that 'room' has space for, at most as
+ * many as 'count' says, which is the index of the last one where 'last' is set.
+ * Inline, for the compiler to see that no entry is read past 'room' */
+static inline size_t
+yace_pp_fit(uintmax_t count, int last, size_t room, size_t size)
+{
+	size_t max = room / size;
+
+	return count < max ? (size_t)count + (last ? 1 : 0) : max;
+}
+{%- endif %}
+
 {%- if complete %}
 
 YACE_PP_HELPER int
@@ -289,9 +303,27 @@ yace_pp_tail(struct yace_pp *pp)
 {%- endif %}
 {%- endif %}
 {%- for record in complete %}
+{%- set array = record | counted %}
+{%- set type = (record | tag) ~ " " ~ record.name %}
+{%- if record.name in variable %}
+
+/* The size of 'obj' with its entries, or 'nbytes' where they do not fit in it */
+{{ static }} size_t
+yace_pp_len_{{ record.name }}(const {{ type }} *obj, size_t nbytes)
+{
+	const size_t head = offsetof({{ type }}, {{ array.name }});
+	const size_t size = sizeof(obj->{{ array.name }}[0]);
+
+	if (obj->{{ array.length }} {{ ">=" if array.last else ">" }} (nbytes - head) / size) {
+		return nbytes;
+	}
+
+	return head + ((size_t)obj->{{ array.length }}{{ " + 1" if array.last }}) * size;
+}
+{%- endif %}
 
 {{ static }} int
-yace_pp_rec_{{ record.name }}(struct yace_pp pp, const {{ record | tag }} {{ record.name }} *obj)
+yace_pp_rec_{{ record.name }}(struct yace_pp pp, const {{ type }} *obj{{ ", size_t nbytes" if array }})
 {
 	int wrtn = yace_pp_open(&pp);
 {% for line in printer.body(record) %}
@@ -302,22 +334,31 @@ yace_pp_rec_{{ record.name }}(struct yace_pp pp, const {{ record | tag }} {{ rec
 }
 
 {{ storage }}int
-{{ record.name }}_fpr(FILE *stream, const {{ record | tag }} {{ record.name }} *obj, int flags)
+{{ record.name }}_fpr(FILE *stream, const {{ type }} *obj, {{ "size_t nbytes, " if array }}int flags)
 {
 	struct yace_pp pp = {stream, (flags & {{ PREFIX }}_PR_JSON) != 0, 0, 0};
+{%- if array %}
+	const {{ type }} *rec = nbytes < sizeof(*obj) ? NULL : obj;
+	int wrtn = yace_pp_head(&pp, "{{ record.name }}", rec);
+
+	if (rec) {
+		wrtn += yace_pp_rec_{{ record.name }}(pp, rec, nbytes);
+	}
+{%- else %}
 	int wrtn = yace_pp_head(&pp, "{{ record.name }}", obj);
 
 	if (obj) {
 		wrtn += yace_pp_rec_{{ record.name }}(pp, obj);
 	}
+{%- endif %}
 
 	return wrtn + yace_pp_tail(&pp);
 }
 
 {{ storage }}int
-{{ record.name }}_pr(const {{ record | tag }} {{ record.name }} *obj, int flags)
+{{ record.name }}_pr(const {{ type }} *obj, {{ "size_t nbytes, " if array }}int flags)
 {
-	return {{ record.name }}_fpr(stdout, obj, flags);
+	return {{ record.name }}_fpr(stdout, obj, {{ "nbytes, " if array }}flags);
 }
 {%- endfor %}
 {%- for entity in enums %}

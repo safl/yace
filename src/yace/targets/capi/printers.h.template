@@ -14,23 +14,31 @@ enum {{ prefix }}_pr {
  *
  * @param stream The stream to print to
  * @param obj The {{ record | tag }} to print, NULL prints as null
+{%- if record | counted %}
+ * @param nbytes The size of 'obj' with its entries, in bytes; entries past it are not
+ *               printed, and an 'obj' that does not fit in it prints as null
+{%- endif %}
  * @param flags The output format, one of enum {{ prefix }}_pr
  *
  * @return The number of characters written
  */
 {{ storage }}int
-{{ record.name }}_fpr(FILE *stream, const {{ record | tag }} {{ record.name }} *obj, int flags);
+{{ record.name }}_fpr(FILE *stream, const {{ record | tag }} {{ record.name }} *obj, {% if record | counted %}size_t nbytes, {% endif %}int flags);
 
 /**
  * Print the given {{ record | tag }} {{ record.name }} to stdout
  *
  * @param obj The {{ record | tag }} to print, NULL prints as null
+{%- if record | counted %}
+ * @param nbytes The size of 'obj' with its entries, in bytes; entries past it are not
+ *               printed, and an 'obj' that does not fit in it prints as null
+{%- endif %}
  * @param flags The output format, one of enum {{ prefix }}_pr
  *
  * @return The number of characters written
  */
 {{ storage }}int
-{{ record.name }}_pr(const {{ record | tag }} {{ record.name }} *obj, int flags);
+{{ record.name }}_pr(const {{ record | tag }} {{ record.name }} *obj, {% if record | counted %}size_t nbytes, {% endif %}int flags);
 {%- endfor %}
 {%- for entity in enums %}
 
