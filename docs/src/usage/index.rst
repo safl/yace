@@ -78,6 +78,21 @@ A target takes its options as ``--target-option <target>.<key>=<value>``:
 ``capi_pp.form`` and ``capi_pp.project``, see :ref:`sec-targets-capi`, and ``cpp.std``, see
 :ref:`sec-targets-cpp-std`.
 
+License of the generated code
+=============================
+
+**yace** is licensed under GPL-2.0-only. The code that **yace** generates is
+licensed under BSD-3-Clause, Copyright (c) Simon A. F. Lund. BSD-3-Clause covers
+everything that **yace** copies from its own source into a generated file, such as
+the text of the templates and the helpers of the pretty-printers. The license of
+**yace** itself, GPL-2.0-only, does not extend to a generated file.
+
+What a generated file takes from your header, such as names, declarations and
+documentation, keeps the license of your header. The ``license`` in
+the YAML file of ``--meta`` is the license of your API. **yace** writes that license
+as the SPDX identifier of the generated files, and writes no identifier where
+``license`` is not given.
+
 Example
 =======
 

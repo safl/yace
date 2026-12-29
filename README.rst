@@ -53,6 +53,19 @@ makes of the specification documents.
 
 Contributions are welcome; the documentation says how the code is laid out.
 
+License
+=======
+
+**yace** is licensed under GPL-2.0-only. The code that **yace** generates is
+licensed under BSD-3-Clause, Copyright (c) Simon A. F. Lund. BSD-3-Clause covers
+everything that **yace** copies from its own source into a generated file, such as
+the text of the templates and the helpers of the pretty-printers. The license of
+**yace** itself, GPL-2.0-only, does not extend to a generated file.
+
+What a generated file takes from your header, such as names, declarations and
+documentation, keeps the license of your header. The texts of both licenses are in
+the directory ``LICENSES``.
+
 .. _GitHub: https://github.com/safl/yace
 .. _safl.dk/yace: https://safl.dk/yace
 
