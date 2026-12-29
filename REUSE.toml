@@ -5,12 +5,13 @@ SPDX-PackageDownloadLocation = "https://github.com/safl/yace"
 
 # The templates write the license of the API they generate code for, so a
 # header of their own would end up in the generated code, and their
-# placeholders are not SPDX expressions
+# placeholders are not SPDX expressions. The text that yace copies from them into
+# the generated code is BSD-3-Clause
 [[annotations]]
 path = "src/yace/targets/**/*.template"
 precedence = "override"
 SPDX-FileCopyrightText = "Simon A. F. Lund <os@safl.dk>"
-SPDX-License-Identifier = "GPL-2.0-only"
+SPDX-License-Identifier = "GPL-2.0-only OR BSD-3-Clause"
 
 # Written by the documentation's tooling, shown verbatim in the documentation,
 # or compared verbatim by the checks
