@@ -323,9 +323,14 @@ def _element(cls, name):
 
 
 def _length(record, nbytes):
-    """The size of 'record' with its entries, at most 'nbytes'"""
+    """The size of 'record' with its entries, or as the member that holds its
+    size gives it, at most 'nbytes'; 0 where that is less than the struct"""
 
     cls = _builtins.type(record)
+    if cls._yace_sized:
+        name, unit = cls._yace_sized
+        size = _builtins.getattr(record, name) * unit
+        return 0 if size < ctypes.sizeof(cls) else _builtins.min(size, nbytes)
     if not cls._yace_counted:
         return ctypes.sizeof(cls)
     name, length, last, _ = cls._yace_counted
@@ -353,6 +358,8 @@ def _entries(record, nbytes):
     while _builtins.len(found) < count and room >= ctypes.sizeof(entry):
         item = entry.from_address(at)
         size = _length(item, room)
+        if not size:
+            break
         found.append(_Record.to_dict(item, size))
         at, room = at + size, room - size
     return found
@@ -375,13 +382,6 @@ def _dump(value, hexed):
     return hexed.format(value)
 
 
-def _yaml(data, indent, hexed=None):
-    lines = []
-    for key, value in data.items():
-        if _builtins.isinstance(value, _Bits):
-            parts = ", ".join(f"{name}: {part:#x}" for name, part in value.items())
-            lines.append(f"{'':{indent}}{key}: " + "{" + parts + "}\n")
-        elif _builtins.isinstance(value, _builtins.dict):
 def _wide(pair):
     """The escape in YAML of a character past U+FFFF; 'pair' matches the escape in
     JSON, two surrogates, which YAML reads as two characters"""
@@ -389,6 +389,13 @@ def _wide(pair):
     return f"\\U{_builtins.ord(_json.loads(pair[0].join('""'))):08x}"
 
 
+def _yaml(data, indent, hexed=None):
+    lines = []
+    for key, value in data.items():
+        if _builtins.isinstance(value, _Bits):
+            parts = ", ".join(f"{name}: {part:#x}" for name, part in value.items())
+            lines.append(f"{'':{indent}}{key}: " + "{" + parts + "}\n")
+        elif _builtins.isinstance(value, _builtins.dict):
             lines.append(f"{'':{indent}}{key}:\n{_yaml(value, indent + 2, hexed)}")
         else:
             text = _re.sub(r"\\ud[89ab]..\\ud[c-f]..", _wide, _dump(value, hexed))
@@ -419,6 +426,7 @@ class _Record(object):
     _yace_masks = {}  # the parts of each field of bits: name, mask and shift
     _yace_enums = {}  # the enum of each field typed as one
     _yace_reserved = ()  # the fields that are not printed
+    _yace_sized = ()  # the field that holds the size, and its unit in bytes
     _yace_counted = ()  # the flexible array, its length, 1 if 0's based, its entry
     _yace_attrs = {}  # the attribute of each field that Python cannot spell
 
@@ -570,6 +578,9 @@ class {{ namer(record.name) }}(ctypes.{{ "Union" if record | is_union else "Stru
 {%- set reserved = record.fields | selectattr("reserved") | map(attribute="name") | list %}
 {%- if reserved %}
     _yace_reserved = ({% for name in reserved %}"{{ name }}", {% endfor %})
+{%- endif %}
+{%- if record.sized is defined and record.sized %}
+    _yace_sized = ("{{ record.sized }}", {{ record.unit }})
 {%- endif %}
 {%- set array = record | counted %}
 {%- if array %}

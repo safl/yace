@@ -954,17 +954,35 @@ class _HeaderParser(object):
             return hoisted
         size = cursor.type.get_size()
         cls = decls.Union if cursor.kind == CursorKind.UNION_DECL else decls.Struct
-        return hoisted + [
-            cls(
-                name=name,
-                fields=fields,
-                size=size if size > 0 else None,
-                align=align if align > 0 else None,
-                packed=packed,
-                spelled=self.spelled(cursor, name),
-                doc=self.doc_of(cursor),
+        record = cls(
+            name=name,
+            fields=fields,
+            size=size if size > 0 else None,
+            align=align if align > 0 else None,
+            packed=packed,
+            spelled=self.spelled(cursor, name),
+            doc=self.doc_of(cursor),
+        )
+        if isinstance(record, decls.Struct):
+            self.size_at(record, cursor)
+        return hoisted + [record]
+
+    def size_at(self, record: decls.Struct, cursor):
+        """Move the @size_at in the comment of 'record' to its fields"""
+
+        record.doc, commands = doc.record(record.doc)
+        if "size_at" not in commands:
+            return
+        member, comma, unit = [t.strip() for t in commands["size_at"].partition(",")]
+        if comma and not re.fullmatch(r"[1-9][0-9]{0,8}", unit):
+            self.report(
+                "annotation",
+                f"'{record.name}' has @size_at with the unit '{unit}', which is no"
+                " number of bytes",
+                cursor,
             )
-        ]
+            return
+        record.sized, record.unit = member, int(unit) if comma else 1
 
     def laid_out(self, cursor, name: str, packed: bool) -> Optional[bool]:
         """Whether the record is packed, also by '#pragma pack(1)', which

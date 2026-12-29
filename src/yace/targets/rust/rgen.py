@@ -413,7 +413,8 @@ class Printer(object):
             name = self.namer(field.entry)
             entry = self.records[field.entry]
             counted = decls.counted(entry)
-            size = "v0.yace_len(rest.len())" if counted else f"{SIZE_OF}<{name}>()"
+            varies = counted or entry.sized
+            size = "v0.yace_len(rest.len())" if varies else f"{SIZE_OF}<{name}>()"
             loop = [
                 f"let mut rest = &all[{field.offset // 8}..];",
                 "let mut i0 = 0u64;",
@@ -421,6 +422,7 @@ class Printer(object):
                 f"    let first = rest.as_ptr() as *const {name};",
                 "    let v0 = std::ptr::read_unaligned(first);",
                 f"    let size = {size};",
+                *(["    if size == 0 { break; }"] if entry.sized else []),
                 '    if i0 > 0 { w.write_all(b", ")?; }',
                 (
                     "    v0.yace_json_of(w, hex, Some(&rest[..size]))?;"
@@ -476,8 +478,18 @@ class Printer(object):
 
     def length(self, record) -> List[str]:
         """Return the body of yace_len(), the size of a record with its
-        entries, at most 'nbytes'"""
+        entries or as its @size_at gives it, at most 'nbytes'"""
 
+        if record.sized:
+            held = next(f for f in record.fields if f.name == record.sized)
+            return [
+                f"let size = {place(record, held)} as u64;",
+                f"if size > (nbytes / {record.unit}) as u64 {{",
+                "    return nbytes;",
+                "}",
+                f"let size = size as usize * {record.unit};",
+                f"if size < {SIZE_OF}<Self>() {{ 0 }} else {{ size }}",
+            ]
         field = decls.counted(record)
         count = f"{place(record, self.length_of(record, field))} as u64"
         rtype = self.namer.rtype(field.typ.of)

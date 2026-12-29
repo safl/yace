@@ -50,6 +50,31 @@ struct __attribute__((packed)) api_sets {
 	uint32_t n;     ///< Number of sets
 	uint8_t sets[]; ///< Sets @len_at{n} @entry{struct api_set}
 };
+/**
+ * A descriptor that says its size, as bytes that are no range may end it
+ *
+ * @size_at{size}
+ */
+struct __attribute__((packed)) api_desc {
+	uint16_t size;        ///< Size in bytes
+	uint8_t nr;           ///< Number of ranges
+	struct api_range r[]; ///< Ranges @len_at{nr}
+};
+/** The descriptors */
+struct __attribute__((packed)) api_descs {
+	uint8_t n;       ///< Number of descriptors, 0's based
+	uint8_t descs[]; ///< Descriptors @last_at{n} @entry{struct api_desc}
+};
+/** An element, of a size in dwords @size_at{ndw, 4} */
+struct __attribute__((packed)) api_elem {
+	uint8_t kind;   ///< Kind
+	uint64_t ndw;   ///< Size in dwords
+};
+/** The elements */
+struct __attribute__((packed)) api_elems {
+	uint8_t n;       ///< Number of elements
+	uint8_t elems[]; ///< Elements @len_at{n} @entry{struct api_elem}
+};
 /** A name */
 struct api_name {
 	uint32_t len; ///< Length
@@ -70,6 +95,14 @@ SETS = b"\3\0\0\0" + b"\x07\2" + ranges(1, 2) + b"\x08\0" + b"\x09\1" + ranges(3
 SET_7 = {"id": 7, "nr": 2, "r": shown(1, 2)}
 SET_8 = {"id": 8, "nr": 0, "r": []}
 
+DESCS = b"\1" + b"\x0c\0\1" + ranges(1) + b"\xee" * 5 + b"\7\0\1" + ranges(2)
+DESC_1 = {"size": 12, "nr": 1, "r": shown(1)}
+
+
+def elem(kind: int, ndw: int, room: int = 0) -> bytes:
+    return struct.pack("<BQ", kind, ndw) + b"\xee" * room
+
+
 # The record, its bytes, and what is printed: as many entries as the length says, or
 # as the bytes hold where they are fewer
 CASES = [
@@ -85,6 +118,44 @@ CASES = [
     ("sets", SETS[:12], {"n": 3, "sets": [{"id": 7, "nr": 2, "r": shown(1)}]}),
     ("sets", SETS[:5], {"n": 3, "sets": []}),
     ("sets", SETS[:3], None),
+    ("descs", DESCS, {"n": 1, "descs": [DESC_1, {"size": 7, "nr": 1, "r": shown(2)}]}),
+    # Cut in the last range, and in the bytes after the first range
+    ("descs", DESCS[:-1], {"n": 1, "descs": [DESC_1, {"size": 7, "nr": 1, "r": []}]}),
+    ("descs", DESCS[:10], {"n": 1, "descs": [DESC_1]}),
+    # A size with no room for the ranges that the descriptor counts
+    (
+        "descs",
+        b"\1" + b"\7\0\2" + ranges(1) + b"\4\0\1\xee",
+        {
+            "n": 1,
+            "descs": [
+                {"size": 7, "nr": 2, "r": shown(1)},
+                {"size": 4, "nr": 1, "r": []},
+            ],
+        },
+    ),
+    # A size less than the struct, which would not lead to the next
+    ("descs", b"\1" + b"\2\0\0" + b"\3\0\0", {"n": 1, "descs": []}),
+    ("descs", b"\1" + b"\0\0\0" * 2, {"n": 1, "descs": []}),
+    (
+        "elems",
+        b"\3" + elem(1, 4, 7) + elem(2, 3, 3) + elem(3, 2**64 - 1),
+        {
+            "n": 3,
+            "elems": [
+                {"kind": 1, "ndw": 4},
+                {"kind": 2, "ndw": 3},
+                {"kind": 3, "ndw": 2**64 - 1},
+            ],
+        },
+    ),
+    # A size in dwords that wraps around to one that fits
+    (
+        "elems",
+        b"\2" + elem(1, 2**62 + 3, 3) + elem(2, 3),
+        {"n": 2, "elems": [{"kind": 1, "ndw": 2**62 + 3}]},
+    ),
+    ("elems", b"\2" + elem(1, 2, 3) + elem(2, 3), {"n": 2, "elems": []}),
     ("name", b"\3\0\0\0abcd", {"len": 3, "text": "abc"}),
     ("name", b"\7\0\0\0ab", {"len": 7, "text": "ab"}),
 ]
@@ -223,6 +294,10 @@ def test_the_generated_c_header_keeps_the_tags(parse, tmp_path):
     ] == []
     for name in ("api_list", "api_last", "api_set", "api_sets", "api_name"):
         assert again.find(name).fields == model.find(name).fields
+    for name, sized in (("api_desc", ("size", 1)), ("api_elem", ("ndw", 4))):
+        for found in (model.find(name), again.find(name)):
+            assert (found.sized, found.unit) == sized
+            assert "size_at" not in found.doc.brief + found.doc.description
 
 
 HEAD = "#include <stdint.h>\n/** E */\nstruct api_e {\n\tuint32_t x; ///< X\n};\n"
@@ -255,6 +330,43 @@ def test_a_tag_that_does_not_fit_is_reported(parse, member, message):
     _, diagnostics = parse(f"{HEAD}{S}\t{member}\n}};\n")
     found = [d.message for d in diagnostics if d.rule == "annotation"]
     assert len(found) == 1 and message in found[0]
+
+
+@pytest.mark.parametrize(
+    "comment, message",
+    [
+        ("S @size_at{m}", "which names 'm', no member of it"),
+        ("S @size_at{i}", "'i' is not an unsigned integer"),
+        ("S @size_at{b}", "'b' is not an unsigned integer"),
+        ("S @size_at{n,0}", "the unit '0', which is no number of bytes"),
+        ("S @size_at{n,dw}", "the unit 'dw', which is no number of bytes"),
+        ("S @size_at{n,}", "the unit '', which is no number of bytes"),
+        ("S @size_at", "is in the comment of no struct"),
+        ("S @size_at{n} @size_at{n}", "or is given twice"),
+    ],
+)
+def test_a_size_that_does_not_fit_is_reported(parse, comment, message):
+    model, diagnostics = parse(
+        f"#include <stdint.h>\n/** {comment} */\nstruct api_s {{\n"
+        "\tuint32_t n; ///< N\n\tint32_t i; ///< I\n\tuint32_t b : 4; ///< B\n};\n"
+    )
+    found = [d.message for d in diagnostics if d.rule == "annotation"]
+    assert len(found) == 1 and message in found[0]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "/** U @size_at{n} */\nunion api_u {\n\tuint32_t n; ///< N\n};\n",
+        "/** S */\nstruct api_s {\n\tuint32_t n; ///< N @size_at{n}\n};\n",
+        "/** F @size_at{n} */\nint api_f(uint32_t n);\n",
+        "/** H @size_at{n} */\nstruct api_h;\n",
+    ],
+)
+def test_a_size_of_what_is_no_struct_is_reported(parse, text):
+    _, diagnostics = parse(f"#include <stdint.h>\n{text}")
+    found = [d.message for d in diagnostics if d.rule == "annotation"]
+    assert len(found) == 1 and "@size_at" in found[0]
 
 
 def test_a_flexible_array_without_a_length_is_still_reported(parse):

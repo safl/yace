@@ -26,7 +26,12 @@ REFERENCE = re.compile(r"\s*[@\\](%s)\{([^}]*)\}" % "|".join(REFERENCES))
 MEMBER_COMMANDS = ("len_at", "last_at", "entry")
 MEMBER_COMMAND = re.compile(r"\s*[@\\](%s)\{([^}]*)\}" % "|".join(MEMBER_COMMANDS))
 
-INLINE = tuple(dict.fromkeys(REFERENCES + MEMBER_COMMANDS))
+# Inline command of a struct: the member holding its size with what follows it, and
+# the number of bytes that the size counts in, 1 where it is not given
+RECORD_COMMANDS = ("size_at",)
+RECORD_COMMAND = re.compile(r"\s*[@\\](%s)\{([^}]*)\}" % "|".join(RECORD_COMMANDS))
+
+INLINE = tuple(dict.fromkeys(REFERENCES + MEMBER_COMMANDS + RECORD_COMMANDS))
 # A command of INLINE, also one without the name in braces
 MARKER = re.compile(r"[@\\](%s)\b(?:\{([^}]*)\})?" % "|".join(INLINE))
 
@@ -220,6 +225,25 @@ def member(doc: Doc) -> Tuple[Doc, Dict[str, str]]:
     """'doc', of a member of a record, without the first of each of
     :data:`MEMBER_COMMANDS` in it, and what those name, by command"""
 
+    return taken(doc, MEMBER_COMMAND)
+
+
+def record(doc: Doc) -> Tuple[Doc, Dict[str, str]]:
+    """'doc', of a struct, without the first of each of :data:`RECORD_COMMANDS`
+    in it, and what those name, by command"""
+
+    doc, found = taken(doc, RECORD_COMMAND)
+    paragraphs = [para for para in doc.description.split("\n\n") if para]
+    if not doc.brief and paragraphs:
+        doc.brief = paragraphs.pop(0)
+    doc.description = "\n\n".join(paragraphs)
+    return doc, found
+
+
+def taken(doc: Doc, pattern) -> Tuple[Doc, Dict[str, str]]:
+    """'doc' without the first of each command that 'pattern' matches in its
+    brief and its description, and what those name, by command"""
+
     found: Dict[str, str] = {}
 
     def take(match) -> str:
@@ -231,6 +255,6 @@ def member(doc: Doc) -> Tuple[Doc, Dict[str, str]]:
         return ""
 
     doc = doc.model_copy(deep=True)
-    doc.brief = MEMBER_COMMAND.sub(take, doc.brief).strip()
-    doc.description = MEMBER_COMMAND.sub(take, doc.description).strip()
+    doc.brief = pattern.sub(take, doc.brief).strip()
+    doc.description = pattern.sub(take, doc.description).strip()
     return doc, found
