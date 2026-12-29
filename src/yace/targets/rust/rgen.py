@@ -261,11 +261,11 @@ def debug(record, namer: Namer, blob: bool) -> List[str]:
     return lines + ["    }", "}"]
 
 
-def place(record, field) -> str:
-    """Return the expression of 'field' of 'self'; a copy for a packed record,
-    whose fields may be unaligned"""
+def place(record, field, of: str = "self") -> str:
+    """Return the expression of 'field' of 'of', a 'record'; a copy for a packed
+    record, whose fields may be unaligned"""
 
-    expr = f"self.{ident(field.name)}"
+    expr = f"{of}.{ident(field.name)}"
     return f"{{ {expr} }}" if record.packed else expr
 
 
@@ -404,35 +404,24 @@ class Printer(object):
         return [f for f in record.fields if f.printed]
 
     def entries(self, record, field) -> List[str]:
-        """Return the statements printing the entries of the flexible array
-        'field' from 'all', the bytes of the record with its entries"""
+        """Return the statements printing the entries of the array 'field': of a
+        flexible array from 'all', the bytes of the record with its entries, and
+        of an array that ends at an entry from the array"""
 
+        if field.end:
+            held = f"let held = {self.expr_of(record, field)};"
+            loop = self.walk(field, "held[..]", "")
+            return ["{", *[f"    {line}" for line in ('w.write_all(b"[")?;', held)]] + [
+                *[f"    {line}" for line in loop],
+                '    w.write_all(b"]")?;',
+                "}",
+            ]
         count = f"{place(record, self.length_of(record, field))} as u64"
         most = "<=" if field.last else "<"
         if field.entry:
-            name = self.namer(field.entry)
-            entry = self.records[field.entry]
-            counted = decls.counted(entry)
-            varies = counted or entry.sized
-            size = "v0.yace_len(rest.len())" if varies else f"{SIZE_OF}<{name}>()"
-            loop = [
-                f"let mut rest = &all[{field.offset // 8}..];",
-                "let mut i0 = 0u64;",
-                f"while i0 {most} {count} && rest.len() >= {SIZE_OF}<{name}>() {{",
-                f"    let first = rest.as_ptr() as *const {name};",
-                "    let v0 = std::ptr::read_unaligned(first);",
-                f"    let size = {size};",
-                *(["    if size == 0 { break; }"] if entry.sized else []),
-                '    if i0 > 0 { w.write_all(b", ")?; }',
-                (
-                    "    v0.yace_json_of(w, hex, Some(&rest[..size]))?;"
-                    if counted
-                    else "    v0.yace_json(w, hex)?;"
-                ),
-                "    rest = &rest[size..];",
-                "    i0 += 1;",
-                "}",
-            ]
+            loop = self.walk(
+                field, f"all[{field.offset // 8}..]", f"i0 {most} {count} && "
+            )
         else:
             elem = self.namer.resolve(field.typ.of)
             rtype = self.namer.rtype(field.typ.of)
@@ -460,6 +449,38 @@ class Printer(object):
             ['w.write_all(b"[")?;', *loop, 'w.write_all(b"]")?;'],
         )
 
+    def walk(self, field, source: str, more: str) -> List[str]:
+        """Return the loop printing the entries of 'field' from the bytes
+        'source', while the condition 'more' holds"""
+
+        name = self.namer(field.entry)
+        entry = self.records[field.entry]
+        counted = decls.counted(entry)
+        varies = counted or entry.sized
+        size = "v0.yace_len(rest.len())" if varies else f"{SIZE_OF}<{name}>()"
+        ends = ["size == 0"] if entry.sized else []
+        if field.end:
+            end = next(f for f in entry.fields if f.name == field.end)
+            ends.insert(0, f"{place(entry, end, 'v0')} == 0")
+        return [
+            f"let mut rest = &{source};",
+            "let mut i0 = 0u64;",
+            f"while {more}rest.len() >= {SIZE_OF}<{name}>() {{",
+            f"    let first = rest.as_ptr() as *const {name};",
+            "    let v0 = std::ptr::read_unaligned(first);",
+            f"    let size = {size};",
+            *([f"    if {' || '.join(ends)} {{ break; }}"] if ends else []),
+            '    if i0 > 0 { w.write_all(b", ")?; }',
+            (
+                "    v0.yace_json_of(w, hex, Some(&rest[..size]))?;"
+                if counted
+                else "    v0.yace_json(w, hex)?;"
+            ),
+            "    rest = &rest[size..];",
+            "    i0 += 1;",
+            "}",
+        ]
+
     def known(self, lines: List[str]) -> List[str]:
         """Return 'lines' run where 'all' is given, else printing null"""
 
@@ -481,13 +502,24 @@ class Printer(object):
         entries or as its @size_at gives it, at most 'nbytes'"""
 
         if record.sized:
-            held = next(f for f in record.fields if f.name == record.sized)
-            return [
-                f"let size = {place(record, held)} as u64;",
-                f"if size > (nbytes / {record.unit}) as u64 {{",
-                "    return nbytes;",
-                "}",
-                f"let size = size as usize * {record.unit};",
+            lines = ["let mut size = 0usize;"]
+            for name in record.sized:
+                held = next(f for f in record.fields if f.name == name)
+                lines += [
+                    f"let part = {place(record, held)} as u64;",
+                    f"if part > ((nbytes - size) / {record.unit}) as u64 {{",
+                    "    return nbytes;",
+                    "}",
+                    f"size += part as usize * {record.unit};",
+                ]
+            if record.added:
+                lines += [
+                    f"if nbytes - size < {record.added} {{",
+                    "    return nbytes;",
+                    "}",
+                    f"size += {record.added};",
+                ]
+            return lines + [
                 f"if size < {SIZE_OF}<Self>() {{ 0 }} else {{ size }}",
             ]
         field = decls.counted(record)
@@ -564,7 +596,7 @@ class Printer(object):
             if field.masks:
                 lines += self.parts(field, self.part_of(record, field), json=True)
                 continue
-            if field.length:
+            if field.length or field.end:
                 lines += self.entries(record, field)
                 continue
             lines += self.field_value(record, field)
@@ -592,7 +624,7 @@ class Printer(object):
             lines.append(f'write!(w, "{{:indent$}}{field.name}: ", "")?;')
             if field.masks:
                 lines += self.parts(field, self.part_of(record, field), json=False)
-            elif field.length:
+            elif field.length or field.end:
                 lines += self.entries(record, field)
             else:
                 lines += self.field_value(record, field)

@@ -353,7 +353,7 @@ class Printer(object):
         lines: List[str] = unused
         for field in named:
             key, expr = f'"{field.name}"', f"obj->{field.name}"
-            if field is counted:
+            if field is counted or field.end:
                 lines += self.entries(record, field)
                 continue
             if not field.masks:
@@ -367,9 +367,9 @@ class Printer(object):
         return lines
 
     def entries(self, record, field) -> List[str]:
-        """The statements printing the entries of the flexible array 'field':
-        as many as its length says and as 'nbytes', the size of the record
-        with its entries, has room for"""
+        """The statements printing the entries of the array 'field': as many as
+        its length says and as 'nbytes', the size of the record with its
+        entries, has room for; or those up to its end"""
 
         key, expr = f'"{field.name}"', f"obj->{field.name}"
         room = f"nbytes - offsetof({tag(record)} {record.name}, {field.name})"
@@ -382,8 +382,16 @@ class Printer(object):
                 if counted or entry.sized
                 else "sizeof(*entry)"
             )
-            stop = ["\t\tif (!size) {", "\t\t\tbreak;", "\t\t}"]
+            fits = f"room >= sizeof({spelled})"
             most = "<=" if field.last else "<"
+            loop = (
+                f"for (uintmax_t i0 = 0; i0 {most} obj->{field.length} && {fits}; ++i0)"
+            )
+            stop = ["\t\tif (!size) {", "\t\t\tbreak;", "\t\t}"] if entry.sized else []
+            if field.end:
+                room, loop = f"sizeof({expr})", f"while ({fits})"
+                ended = f"!entry->{field.end}" + (" || !size" if entry.sized else "")
+                stop = [f"\t\tif ({ended}) {{", "\t\t\tbreak;", "\t\t}"]
             return [
                 "{",
                 "\tstruct yace_pp l0;",
@@ -391,12 +399,11 @@ class Printer(object):
                 f"\tsize_t room = {room};",
                 "",
                 f"\twrtn += yace_pp_list(&pp, &l0, {key});",
-                f"\tfor (uintmax_t i0 = 0; i0 {most} obj->{field.length} &&"
-                f" room >= sizeof({spelled}); ++i0) {{",
+                f"\t{loop} {{",
                 f"\t\tconst {spelled} *entry = (const {spelled} *)at;",
                 f"\t\tconst size_t size = {size};",
                 "",
-                *(stop if entry.sized else []),
+                *stop,
                 "\t\twrtn += yace_pp_nest(&l0, NULL);",
                 f"\t\twrtn += yace_pp_rec_{entry.name}(l0, entry"
                 f"{', size' if counted else ''});",
@@ -449,7 +456,7 @@ def variable(model: Model) -> set:
     printers need their size"""
 
     records = [e for e in model.entities if isinstance(e, decls.RECORDS)]
-    entries = {f.entry for r in records for f in [decls.counted(r)] if f and f.entry}
+    entries = {f.entry for r in records for f in r.fields if f.entry}
     return {
         r.name for r in records if r.name in entries and (r.sized or decls.counted(r))
     }

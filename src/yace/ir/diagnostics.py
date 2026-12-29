@@ -120,8 +120,8 @@ RULES = {
         "The documentation says what C cannot: @param[in], [out] or [in,out],"
         " @recparam, @arrparam, @nullable, @errno, @destroys, @lifetime and"
         " @nobind of a function, @size_at of a struct, and @reserved, @len_at,"
-        " @last_at and @entry of a member of a record; each must name what exists"
-        " and fits"
+        " @last_at, @end_at and @entry of a member of a record; each must name what"
+        " exists and fits"
     ),
     "handle-lifecycle": (
         "An opaque record a function creates through an [out] pointer must have"

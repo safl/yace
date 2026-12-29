@@ -69,11 +69,13 @@ comment of the function:
 
 This is of a struct, not of a function:
 
-``@size_at{member}``, ``@size_at{member,unit}``
+``@size_at{member}``, ``@size_at{member,unit}``, ``@size_at{member+member+3}``
   In the comment of a struct: its unsigned integer ``member`` holds the size of
   the struct with what follows it in memory, in bytes, or in units of ``unit``
-  bytes, as ``@size_at{length,4}`` for a size in dwords. Where the struct is the
-  ``@entry`` of an array, the next entry starts that many bytes further on.
+  bytes, as ``@size_at{length,4}`` for a size in dwords. Where the size is a sum,
+  the tag names each member of the sum, and the number of bytes to add, if any.
+  Where the struct is the ``@entry`` of an array, the next entry starts that many
+  bytes further on.
 
 These are of a member of a record, not of a function:
 
@@ -82,8 +84,14 @@ These are of a member of a record, not of a function:
   the same record holds the array's length, or the index of its last entry,
   which is what the NVMe specifications call a 0's based value.
 
+``@end_at{member}``
+  In the comment of an array of ``uint8_t`` of a fixed length, with an ``@entry``:
+  the array has no number of entries, and ends at the entry whose unsigned
+  integer ``member`` is 0, or at the end of the array.
+
 ``@entry{struct name}``
-  In the comment of a flexible array of ``uint8_t`` with a length: the bytes
+  In the comment of a flexible array of ``uint8_t`` with a length, or of an array
+  with ``@end_at``: the bytes
   are entries of the packed struct ``name``, defined before the record. Where
   that struct ends in an array with a length of its own, each entry is as long
   as the entry says, which ISO C has no declaration for.
@@ -466,47 +474,101 @@ class Semantics(object):
         """Check @size_at of 'record', and @len_at, @last_at and @entry of its
         members, and drop those that do not fit"""
 
-        if getattr(record, "sized", None) is not None:
-            problem = self.unsized(record)
+        for name in getattr(record, "sized", []):
+            problem = self.unsized(record, name)
             if problem:
                 self.report("annotation", f"'{record.name}' {problem}", cursor)
-                record.sized, record.unit = None, 1
+                record.sized, record.unit, record.added = [], 1, 0
+                break
         for field in record.fields:
-            if field.length is None and field.entry is None:
+            if field.length is None and field.entry is None and field.end is None:
                 continue
-            problem = self.uncounted(record, field)
+            ended = field.end is not None
+            problem = (self.unended if ended else self.uncounted)(record, field)
             if problem:
                 self.report(
                     "annotation", f"'{record.name}.{field.name}' {problem}", cursor
                 )
                 field.length, field.last, field.entry = None, False, None
+                field.end = None
 
-    def unsized(self, record) -> Optional[str]:
-        """Why the @size_at of the struct 'record' does not fit, or None"""
+    def unsized(self, record, name) -> Optional[str]:
+        """Why the member 'name' in the @size_at of the struct 'record' does not
+        fit, or None"""
 
-        size = next((f for f in record.fields if f.name == record.sized), None)
+        size = next((f for f in record.fields if f.name == name), None)
         if size is None:
-            return f"has @size_at, which names '{record.sized}', no member of it"
+            return f"has @size_at, which names '{name}', no member of it"
         if size.bits is not None or not is_integer(size.typ, UNSIGNED):
             return f"has @size_at, but '{size.name}' is not an unsigned integer"
         return None
 
     def uncounted(self, record, field) -> Optional[str]:
-        """Why the tags of the member 'field' do not fit, or None; an @entry
-        that fits is left as the name of its record"""
+        """Why the tags of the flexible array 'field' do not fit, or None; an
+        @entry that fits is left as the name of its record"""
 
         if not isinstance(field.typ, types.Array) or field.typ.length is not None:
             return "has @len_at, @last_at or @entry, but is no flexible array"
         if field.length is None:
-            return "has @entry, but neither @len_at nor @last_at"
+            return "has @entry, but none of @len_at, @last_at and @end_at"
         tag = "@last_at" if field.last else "@len_at"
         length = next((f for f in record.fields if f.name == field.length), None)
         if length is None:
             return f"has {tag}, which names '{field.length}', no member of the record"
         if length.bits is not None or not is_integer(length.typ, UNSIGNED):
             return f"has {tag}, but '{length.name}' is not an unsigned integer"
+        return None if field.entry is None else self.misfit(field)
+
+    def unended(self, record, field) -> Optional[str]:
+        """Why the @end_at of the array 'field', and its @entry, do not fit, or
+        None; an @entry that fits is left as the name of its record"""
+
+        if not isinstance(record, decls.Struct):
+            return "has @end_at, but is no member of a struct"
+        if not isinstance(field.typ, types.Array) or field.typ.length is None:
+            return "has @end_at, but is no array of a fixed length"
         if field.entry is None:
-            return None
+            return "has @end_at, but no @entry"
+        problem = self.misfit(field)
+        if problem:
+            return problem
+        entry = cast(decls.Struct, self.earlier[field.entry])
+        end = next((f for f in entry.fields if f.name == field.end), None)
+        if end is None:
+            return f"has @end_at, which names '{field.end}', no member of the entry"
+        if end.bits is not None or not is_integer(end.typ, UNSIGNED):
+            return f"has @end_at, but '{end.name}' is not an unsigned integer"
+        if not self.any_bytes(entry):
+            return f"has @end_at, but '{field.entry}' has a bool or a pointer"
+        return None
+
+    def any_bytes(self, record) -> bool:
+        """Whether any bytes are a valid 'record': it has no bool and no pointer,
+        as the printers read the entries from an array of bytes"""
+
+        for field in record.fields:
+            typ = field.typ
+            while isinstance(typ, (types.Array, types.TypedefRef)):
+                if isinstance(typ, types.Array):
+                    typ = typ.of
+                elif typ.name in self.typedefs:
+                    typ = self.typedefs[typ.name].typ
+                else:
+                    return False
+            if isinstance(typ, types.Record):
+                held = self.earlier.get(typ.name)
+                if held is None or not self.any_bytes(held):
+                    return False
+            elif isinstance(typ, types.Builtin):
+                if typ.name in ("bool", "_Bool"):
+                    return False
+            elif not isinstance(typ, types.EnumRef):
+                return False
+        return True
+
+    def misfit(self, field) -> Optional[str]:
+        """Why the @entry of the array 'field' does not fit, or None; an @entry
+        that fits is left as the name of its record"""
 
         name = field.entry.removeprefix("struct ").strip()
         entry = self.earlier.get(name)

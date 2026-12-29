@@ -217,7 +217,9 @@ specific data, end the entry::
 
 The size counts from the start of the struct. For a size in another unit than bytes,
 give the number of bytes in the unit, as ``@size_at{size,4}`` for a size in dwords.
-The member is an unsigned integer of the struct. The printers print no entry past
+Where the size is a sum of members, name each, and add the bytes that none of them
+counts, as ``@size_at{header_len+data_len+3}``. A tag has either a unit or added bytes.
+Each member is an unsigned integer of the struct. The printers print no entry past
 the size of the descriptor, and stop at a descriptor whose size is less than that of
 the struct.
 
@@ -228,6 +230,31 @@ opts)`` takes the size of the record with its entries. In Python, ``pr()``,
 entries without it. In Rust, ``pr_bytes()`` and ``fpr_bytes()`` take the bytes as
 a slice, since a reference to the record does not reach the entries. The printers
 of C++, Cython, Zig and Go do not print the entries.
+
+A list may have no number of entries, and end at an entry whose length is 0 instead,
+or where the memory of the list ends. Declare such a list as an array of bytes of a
+fixed length, and name the member of the entry with ``@end_at``::
+
+  /**
+   * An identifier
+   */
+  struct __attribute__((packed)) foo_ident {
+	uint8_t type;    ///< Type of the identifier
+	uint8_t len;     ///< Length of the identifier
+	uint8_t value[]; ///< The identifier @len_at{len}
+  };
+
+  /**
+   * The identifiers
+   */
+  struct foo_idents {
+	uint8_t idents[4096]; ///< The identifiers @end_at{len} @entry{struct foo_ident}
+  };
+
+``@end_at{len}`` says that the list ends at the entry whose ``len`` is 0. The member is
+an unsigned integer of the entry's struct, which has no ``bool`` and no pointer. The
+size of the record is fixed, so its printers do not take a number of bytes. The
+printers of C++, Cython, Zig and Go print the array as bytes.
 
 Fields of bits
 --------------

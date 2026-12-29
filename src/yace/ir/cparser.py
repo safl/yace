@@ -373,6 +373,10 @@ class CParser(object):
         return _HeaderParser(self, resolved, meta or {}, prelude or []).run()
 
 
+# A number of bytes in @size_at
+NBYTES = r"[1-9][0-9]{0,8}"
+
+
 class _HeaderParser(object):
     """The state of parsing the headers of one API"""
 
@@ -876,10 +880,12 @@ class _HeaderParser(object):
                         child,
                     )
                 found_doc, commands = doc.member(self.doc_of(child))
-                if "len_at" in commands and "last_at" in commands:
+                lengths = [c for c in ("len_at", "last_at", "end_at") if c in commands]
+                if len(lengths) > 1:
                     self.report(
                         "annotation",
-                        f"'{name}.{child.spelling}' has both @len_at and @last_at",
+                        f"'{name}.{child.spelling}' has both @{lengths[0]} and"
+                        f" @{lengths[1]}",
                         child,
                     )
                 length = commands.get("len_at", commands.get("last_at"))
@@ -899,6 +905,7 @@ class _HeaderParser(object):
                         offset=offset if offset >= 0 else None,
                         length=length,
                         last="last_at" in commands and "len_at" not in commands,
+                        end=commands.get("end_at") if length is None else None,
                         entry=commands.get("entry"),
                         reserved="reserved" in found_doc.tags,
                         doc=found_doc,
@@ -973,8 +980,27 @@ class _HeaderParser(object):
         record.doc, commands = doc.record(record.doc)
         if "size_at" not in commands:
             return
-        member, comma, unit = [t.strip() for t in commands["size_at"].partition(",")]
-        if comma and not re.fullmatch(r"[1-9][0-9]{0,8}", unit):
+        total, comma, unit = [t.strip() for t in commands["size_at"].partition(",")]
+        terms = [term.strip() for term in total.split("+")]
+        added = [term for term in terms if re.fullmatch(NBYTES, term)]
+        members = [term for term in terms if term not in added]
+        if not all(re.fullmatch(r"[A-Za-z_]\w*", term) for term in members):
+            problem = "is no sum of members and a number of bytes"
+        elif not members:
+            problem = "names no member"
+        elif len(added) > 1 or (added and comma):
+            problem = "has more than one number"
+        else:
+            problem = ""
+        if problem:
+            self.report(
+                "annotation",
+                f"'{record.name}' has @size_at{{{commands['size_at']}}}, which"
+                f" {problem}",
+                cursor,
+            )
+            return
+        if comma and not re.fullmatch(NBYTES, unit):
             self.report(
                 "annotation",
                 f"'{record.name}' has @size_at with the unit '{unit}', which is no"
@@ -982,7 +1008,9 @@ class _HeaderParser(object):
                 cursor,
             )
             return
-        record.sized, record.unit = member, int(unit) if comma else 1
+        record.sized = members
+        record.unit = int(unit) if comma else 1
+        record.added = int(added[0]) if added else 0
 
     def laid_out(self, cursor, name: str, packed: bool) -> Optional[bool]:
         """Whether the record is packed, also by '#pragma pack(1)', which

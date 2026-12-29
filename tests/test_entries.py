@@ -75,6 +75,50 @@ struct __attribute__((packed)) api_elems {
 	uint8_t n;       ///< Number of elements
 	uint8_t elems[]; ///< Elements @len_at{n} @entry{struct api_elem}
 };
+/**
+ * An event, of a size that two members and a constant give
+ *
+ * @size_at{hlen + len + 3}
+ */
+struct __attribute__((packed)) api_event {
+	uint8_t kind;         ///< Kind
+	uint8_t hlen;         ///< Length of the header after 'len'
+	uint16_t len;         ///< Length of the data
+	uint8_t nr;           ///< Number of ranges
+	struct api_range r[]; ///< Ranges @len_at{nr}
+};
+/** The events */
+struct __attribute__((packed)) api_events {
+	uint8_t n;        ///< Number of events
+	uint8_t events[]; ///< Events @len_at{n} @entry{struct api_event}
+};
+/** Three sizes in words of two bytes @size_at{a+b+c,2} */
+struct __attribute__((packed)) api_words {
+	uint64_t a; ///< A
+	uint64_t b; ///< B
+	uint8_t c;  ///< C
+};
+/** Its entries */
+struct __attribute__((packed)) api_wordses {
+	uint8_t n;       ///< Number of entries
+	uint8_t words[]; ///< Entries @len_at{n} @entry{struct api_words}
+};
+/** An identifier */
+struct __attribute__((packed)) api_ident {
+	uint8_t type;    ///< Type
+	uint8_t len;     ///< Length of the identifier
+	uint8_t value[]; ///< Identifier @len_at{len}
+};
+/** The identifiers, up to one of no length */
+struct api_idents {
+	uint8_t idents[12]; ///< Identifiers @end_at{len} @entry{struct api_ident}
+	uint16_t after;     ///< Member after the array
+};
+/** Entries of one size, and of the size that they say, in one struct */
+struct __attribute__((packed)) api_ends {
+	uint8_t fixed[9];  ///< Ranges @end_at{id} @entry{struct api_range}
+	uint8_t sized[16]; ///< Descriptors @end_at{nr} @entry{struct api_desc}
+};
 /** A name */
 struct api_name {
 	uint32_t len; ///< Length
@@ -101,6 +145,26 @@ DESC_1 = {"size": 12, "nr": 1, "r": shown(1)}
 
 def elem(kind: int, ndw: int, room: int = 0) -> bytes:
     return struct.pack("<BQ", kind, ndw) + b"\xee" * room
+
+
+EVENT = {"kind": 1, "hlen": 255, "len": 65535, "nr": 0, "r": []}
+
+
+def words(a: int, b: int, c: int) -> bytes:
+    return struct.pack("<QQB", a, b, c)
+
+
+def wrapped(a: int, b: int, c: int = 9) -> dict:
+    return {"n": 2, "words": [{"a": a, "b": b, "c": c}]}
+
+
+WORDS = {"n": 2, "words": [{"a": 4, "b": 3, "c": 2}, {"a": 9, "b": 0, "c": 0}]}
+IDENTS = b"\1\2\5\6" + b"\2\1\7"
+
+
+def idents(after: int, *found) -> dict:
+    shown = [{"type": t, "len": len(v), "value": v} for t, v in found]
+    return {"idents": shown, "after": after}
 
 
 # The record, its bytes, and what is printed: as many entries as the length says, or
@@ -156,9 +220,62 @@ CASES = [
         {"n": 2, "elems": [{"kind": 1, "ndw": 2**62 + 3}]},
     ),
     ("elems", b"\2" + elem(1, 2, 3) + elem(2, 3), {"n": 2, "elems": []}),
+    # The second event ends in bytes that are no range
+    (
+        "events",
+        b"\2" + b"\1\2\4\0\1" + ranges(1) + b"\2\2\6\0\1" + ranges(2) + b"\xee" * 2,
+        {
+            "n": 2,
+            "events": [
+                {"kind": 1, "hlen": 2, "len": 4, "nr": 1, "r": shown(1)},
+                {"kind": 2, "hlen": 2, "len": 6, "nr": 1, "r": shown(2)},
+            ],
+        },
+    ),
+    ("events", b"\2" + b"\1\0\1\0\0" * 2, {"n": 2, "events": []}),
+    # A sum in which the constant, and a member, no longer fit in the bytes
+    (
+        "events",
+        b"\2" + b"\1\0\7\0\1" + ranges(1),
+        {
+            "n": 2,
+            "events": [{"kind": 1, "hlen": 0, "len": 7, "nr": 1, "r": shown(1)}],
+        },
+    ),
+    ("events", b"\1\1\xff\xff\xff\0", {"n": 1, "events": [EVENT]}),
+    ("wordses", b"\2" + words(4, 3, 2) + b"\xee" + words(9, 0, 0), WORDS),
+    # Sums that wrap around in 64 bits
+    ("wordses", b"\2" + words(2**63, 2**63, 9) + words(9, 0, 0), wrapped(2**63, 2**63)),
+    (
+        "wordses",
+        b"\2" + words(9, 2**64 - 1, 1) + words(9, 0, 0),
+        wrapped(9, 2**64 - 1, 1),
+    ),
+    ("idents", IDENTS + bytes(5) + b"\7\0", idents(7, (1, [5, 6]), (2, [7]))),
+    # An end in the first entry, and none before the end of the array
+    ("idents", b"\1\0" + b"\xff" * 10 + b"\7\0", idents(7)),
+    ("idents", b"\1\4" * 6 + b"\7\0", idents(7, (1, [1, 4, 1, 4]), (1, [1, 4, 1, 4]))),
+    ("idents", b"\1\7" * 6 + b"\7\0", idents(7, (1, [1, 7] * 3 + [1]), (7, [7]))),
+    # The last entry ends one byte before the array, where no entry fits
+    ("idents", b"\1\x09" + b"\1" * 10 + b"\7\0", idents(7, (1, [1] * 9))),
+    (
+        "ends",
+        ranges(1, 2)
+        + b"\1"
+        + b"\x09\0\1"
+        + ranges(3)
+        + b"\xee" * 2
+        + b"\4\0\0"
+        + bytes(4),
+        {"fixed": shown(1, 2), "sized": [{"size": 9, "nr": 1, "r": shown(3)}]},
+    ),
     ("name", b"\3\0\0\0abcd", {"len": 3, "text": "abc"}),
     ("name", b"\7\0\0\0ab", {"len": 7, "text": "ab"}),
 ]
+
+
+# The records that no entries follow, whose printers take no number of bytes
+FIXED = ("idents", "ends")
 
 
 def assert_printed(text: str):
@@ -185,12 +302,13 @@ def test_the_c_printers_print_the_entries_that_fit(parse, tmp_path, form):
     calls = []
     for name, data, _ in CASES:
         chars = ", ".join(map(str, data))
+        size = "" if name in FIXED else "sizeof(bytes), "
         calls.append(
             f"\t{{\n\t\tstatic const uint8_t bytes[] = {{{chars}}};\n"
             "\t\tvoid *buf = malloc(sizeof(bytes));\n\n"
             "\t\tmemcpy(buf, bytes, sizeof(bytes));\n"
             '\t\tif (format != API_PR_JSON) printf("---\\n");\n'
-            f"\t\tapi_{name}_pr(buf, sizeof(bytes), &opts);\n\t\tfree(buf);\n\t}}\n"
+            f"\t\tapi_{name}_pr(buf, {size}&opts);\n\t\tfree(buf);\n\t}}\n"
         )
     main = tmp_path / "main.c"
     main.write_text(
@@ -240,11 +358,17 @@ def test_the_ctypes_printers_print_the_entries_that_fit(parse, tmp_path):
 def test_the_rust_printers_print_the_entries_that_fit(parse, tmp_path):
     model, _ = parse(ENTRIES)
     assert process(model, ["rust"], tmp_path) == []
-    calls = [
-        '    if opts.format != API_PR_JSON { println!("---"); }\n'
-        f"    Api{name.capitalize()}::pr_bytes(&{list(data)}, opts)?;\n"
-        for name, data, _ in CASES
-    ]
+    calls = []
+    for name, data, _ in CASES:
+        call = f"Api{name.capitalize()}::pr_bytes(&{list(data)}, opts)?;"
+        if name in FIXED:
+            record = f"Api{name.capitalize()}"
+            at = f"({list(data)} as [u8; {len(data)}]).as_ptr() as *const {record}"
+            obj = f"unsafe {{ std::ptr::read_unaligned({at}) }}"
+            call = f"{record}::pr(Some(&{obj}), opts)?;"
+        calls.append(
+            '    if opts.format != API_PR_JSON { println!("---"); }\n    ' + call + "\n"
+        )
     main = (
         "use api::*;\nfn show(format: i32) -> std::io::Result<()> {\n"
         "    let opts = ApiPrOpts { format, ..Default::default() };\n"
@@ -294,9 +418,15 @@ def test_the_generated_c_header_keeps_the_tags(parse, tmp_path):
     ] == []
     for name in ("api_list", "api_last", "api_set", "api_sets", "api_name"):
         assert again.find(name).fields == model.find(name).fields
-    for name, sized in (("api_desc", ("size", 1)), ("api_elem", ("ndw", 4))):
+    assert again.find("api_ends").fields == model.find("api_ends").fields
+    for name, sized in (
+        ("api_desc", (["size"], 1, 0)),
+        ("api_elem", (["ndw"], 4, 0)),
+        ("api_event", (["hlen", "len"], 1, 3)),
+        ("api_words", (["a", "b", "c"], 2, 0)),
+    ):
         for found in (model.find(name), again.find(name)):
-            assert (found.sized, found.unit) == sized
+            assert (found.sized, found.unit, found.added) == sized
             assert "size_at" not in found.doc.brief + found.doc.description
 
 
@@ -318,7 +448,10 @@ S = "/** S */\nstruct __attribute__((packed)) api_s {\n\tuint32_t n; ///< N\n"
         ("uint8_t v[]; ///< V @len_at{n} @entry{struct api_s}", "no struct defined"),
         ("uint8_t v[]; ///< V @len_at{n} @entry{struct api_e}", "is not packed"),
         ("uint32_t v[]; ///< V @len_at{n} @entry{struct api_e}", "array of uint8_t"),
-        ("uint8_t v[]; ///< V @entry{struct api_e}", "neither @len_at nor @last_at"),
+        (
+            "uint8_t v[]; ///< V @entry{struct api_e}",
+            "none of @len_at, @last_at and @end_at",
+        ),
         (
             "uint8_t v[]; ///< V @len_at{n} @len_at{n}",
             "is in the comment of no function",
@@ -332,12 +465,74 @@ def test_a_tag_that_does_not_fit_is_reported(parse, member, message):
     assert len(found) == 1 and message in found[0]
 
 
+E = "/** E */\nstruct __attribute__((packed)) api_e {\n\tuint8_t x; ///< X\n"
+
+
+@pytest.mark.parametrize(
+    "entry, member, message",
+    [
+        ("", "uint8_t v[]; ///< V @end_at{x} @entry{E}", "fixed length"),
+        ("", "uint8_t v; ///< V @end_at{x} @entry{E}", "fixed length"),
+        ("", "uint8_t v[8]; ///< V @end_at{x}", "but no @entry"),
+        ("", "uint8_t v[8]; ///< V @entry{E}", "is no flexible array"),
+        ("", "uint8_t v[8]; ///< V @end_at{y} @entry{E}", "names 'y'"),
+        ("", "uint32_t v[8]; ///< V @end_at{x} @entry{E}", "of uint8_t"),
+        (
+            "int8_t i; ///< I",
+            "uint8_t v[8]; ///< V @end_at{i} @entry{E}",
+            "'i' is not an unsigned",
+        ),
+        (
+            "bool b; ///< B",
+            "uint8_t v[8]; ///< V @end_at{x} @entry{E}",
+            "has a bool or a pointer",
+        ),
+        (
+            "char *p; ///< P",
+            "uint8_t v[8]; ///< V @end_at{x} @entry{E}",
+            "has a bool or a pointer",
+        ),
+    ],
+)
+def test_an_end_that_does_not_fit_is_reported(parse, entry, member, message):
+    member = member.replace("{E}", "{struct api_e}")
+    _, diagnostics = parse(
+        f"#include <stdbool.h>\n#include <stdint.h>\n{E}\t{entry}\n}};\n"
+        f"/** S */\nstruct api_s {{\n\tuint32_t n; ///< N\n\t{member}\n}};\n"
+    )
+    found = [d.message for d in diagnostics if d.rule == "annotation"]
+    assert len(found) == 1 and message in found[0]
+
+
+@pytest.mark.parametrize(
+    "record, member, message",
+    [
+        ("struct", "v[]; ///< V @len_at{n} @end_at{x}", "both @len_at and @end_at"),
+        ("union", "v[8]; ///< V @end_at{x}", "no member of a struct"),
+    ],
+)
+def test_an_end_that_the_record_cannot_have_is_reported(parse, record, member, message):
+    _, diagnostics = parse(
+        f"#include <stdint.h>\n{E}}};\n/** S */\n{record} api_s {{\n"
+        f"\tuint8_t n; ///< N\n\tuint8_t {member} @entry{{struct api_e}}\n}};\n"
+    )
+    found = [d.message for d in diagnostics if d.rule == "annotation"]
+    assert len(found) == 1 and message in found[0]
+
+
 @pytest.mark.parametrize(
     "comment, message",
     [
         ("S @size_at{m}", "which names 'm', no member of it"),
         ("S @size_at{i}", "'i' is not an unsigned integer"),
         ("S @size_at{b}", "'b' is not an unsigned integer"),
+        ("S @size_at{n+m}", "which names 'm', no member of it"),
+        ("S @size_at{3}", "which names no member"),
+        ("S @size_at{n+3+4}", "which has more than one number"),
+        ("S @size_at{n+3,4}", "which has more than one number"),
+        ("S @size_at{n-3}", "is no sum of members and a number of bytes"),
+        ("S @size_at{n+}", "is no sum of members and a number of bytes"),
+        ("S @size_at{n+0}", "is no sum of members and a number of bytes"),
         ("S @size_at{n,0}", "the unit '0', which is no number of bytes"),
         ("S @size_at{n,dw}", "the unit 'dw', which is no number of bytes"),
         ("S @size_at{n,}", "the unit '', which is no number of bytes"),

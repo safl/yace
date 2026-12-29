@@ -109,6 +109,9 @@ class Field(Node):
     length: Optional[str] = None
     last: bool = False
     entry: Optional[str] = None
+    # Of an array of a fixed length with an 'entry': the member of the entry that is 0
+    # where the entries end
+    end: Optional[str] = None
     reserved: bool = False  # documented @reserved: laid out, but not printed
     doc: Doc = Doc()
 
@@ -127,10 +130,11 @@ class Struct(Node):
     size: Optional[int] = None  # bytes
     align: Optional[int] = None  # bytes
     packed: bool = False
-    # The member that holds the size of the struct with what follows it, as a number
-    # of 'unit' bytes
-    sized: Optional[str] = None
+    # The members whose sum, in units of 'unit' bytes, and 'added' bytes are the size of
+    # the struct with what follows it
+    sized: List[str] = []
     unit: int = 1
+    added: int = 0
     # The typedef that names the type, when it is anonymous
     spelled: str = ""
     doc: Doc = Doc()
