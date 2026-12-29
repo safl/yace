@@ -210,6 +210,7 @@ class Locals(object):
         "idiomatic": re.compile(r"self|ret|context|s|h|p|err|tag|field|a\d+"),
         "helpers": re.compile(
             r"w|chars|chr|addr|buf|len|fmt|value|bytes|shift|width|idx|unused|hex|sign|quote"
+            r"|at|rest|size"
         ),
         "methods": re.compile(
             r"self|w|indent|obj|opts|as_json|hex|o|p|value|(idx|item)\d+"

@@ -135,6 +135,33 @@ put_g(std::string &out, double value)
 	out.append(buf, static_cast<std::size_t>(len));
 }
 
+/// The bytes of the character at 'str', of at most 'len' bytes, and its code point in
+/// 'code'; a byte that is not UTF-8 is a character of its own, with its value as code
+inline std::size_t
+utf8(const char *str, std::size_t len, std::uint32_t &code)
+{
+	auto at = [str](std::size_t i) { return static_cast<unsigned char>(str[i]); };
+	const std::size_t size = at(0) < 0xe0 ? 2 : at(0) < 0xf0 ? 3 : 4;
+	const std::uint32_t least = size == 2 ? 0x80 : size == 3 ? 0x800 : 0x10000;
+	std::uint32_t value = at(0) & (0xffu >> (size + 1));
+
+	code = at(0);
+	if (at(0) < 0xc0 || at(0) > 0xf4 || len < size) {
+		return 1;
+	}
+	for (std::size_t i = 1; i < size; ++i) {
+		if ((at(i) & 0xc0) != 0x80) {
+			return 1;
+		}
+		value = value << 6 | (at(i) & 0x3fu);
+	}
+	if (value < least || value > 0x10ffff || (value >= 0xd800 && value < 0xe000)) {
+		return 1;
+	}
+	code = value;
+	return size;
+}
+
 inline void
 put_strn(std::string &out, const char *str, std::size_t len)
 {
@@ -143,17 +170,19 @@ put_strn(std::string &out, const char *str, std::size_t len)
 		return;
 	}
 	out += '"';
-	for (std::size_t i = 0; i < len && str[i]; ++i) {
-		auto chr = static_cast<unsigned char>(str[i]);
+	for (std::size_t i = 0, size = 0; i < len && str[i]; i += size) {
+		std::uint32_t chr = 0;
+		size = utf8(str + i, len - i, chr);
+		const bool control = chr < 0x20 || (chr >= 0x7f && chr < 0xa0);
 		if (chr == '"' || chr == '\\') {
 			out += '\\';
 			out += static_cast<char>(chr);
-		} else if (chr < 0x20 || chr == 0x7f) {
-			char buf[8];
-			std::snprintf(buf, sizeof(buf), "\\u%04x", chr);
+		} else if (control || (size == 1 && chr >= 0x80) || (chr | 1) == 0xffff) {
+			char buf[16];
+			std::snprintf(buf, sizeof(buf), "\\u%04x", static_cast<unsigned>(chr));
 			out += buf;
 		} else {
-			out += static_cast<char>(chr);
+			out.append(str + i, size);
 		}
 	}
 	out += '"';

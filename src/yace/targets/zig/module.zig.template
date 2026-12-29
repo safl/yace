@@ -44,18 +44,34 @@ const yace_pp = struct {
         return w.print("{s}{s}0x{x}{s}", .{ quote, sign, @abs(@as(i128, value)), quote });
     }
 
+    /// The number of bytes of the UTF-8 character that starts 'bytes', or 1
+    fn utf8(bytes: []const u8) usize {
+        const size = std.unicode.utf8ByteSequenceLength(bytes[0]) catch return 1;
+        if (size > bytes.len or !std.unicode.utf8ValidateSlice(bytes[0..size])) return 1;
+        return size;
+    }
+
     fn strn(w: *std.Io.Writer, chars: []const u8) std.Io.Writer.Error!void {
         try w.writeAll("\"");
-        for (chars) |chr| {
-            if (chr == 0) break;
+        var at: usize = 0;
+        while (at < chars.len and chars[at] != 0) {
+            const rest = chars[at..];
+            const size = yace_pp.utf8(rest);
+            // A byte that is not UTF-8 is escaped as the character of its value
+            const chr: u21 = if (size > 1) std.unicode.utf8Decode(rest[0..size]) catch unreachable else rest[0];
             switch (chr) {
                 '"', '\\' => {
                     try w.writeByte('\\');
-                    try w.writeByte(chr);
+                    try w.writeByte(rest[0]);
                 },
-                0x01...0x1f, 0x7f => try w.print("\\u{x:0>4}", .{chr}),
-                else => try w.writeByte(chr),
+                0x00...0x1f, 0x7f...0x9f, 0xfffe, 0xffff => try w.print("\\u{x:0>4}", .{chr}),
+                else => if (size == 1 and chr > 0x7f) {
+                    try w.print("\\u{x:0>4}", .{chr});
+                } else {
+                    try w.writeAll(rest[0..size]);
+                },
             }
+            at += size;
         }
         try w.writeAll("\"");
     }

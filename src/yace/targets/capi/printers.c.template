@@ -147,6 +147,37 @@ yace_pp_ptr(struct yace_pp *pp, const char *key, uintptr_t val)
 }
 {%- endif %}
 
+{%- if "chr" in helpers %}
+
+/* The bytes of the character at 'str', of at most 'len' bytes, and its code point in
+   'code'; a byte that is not UTF-8 is a character of its own, with its value as code */
+YACE_PP_HELPER size_t
+yace_pp_chr(const char *str, size_t len, uint32_t *code)
+{
+	const unsigned char *at = (const unsigned char *)str;
+	const size_t size = at[0] < 0xe0 ? 2 : at[0] < 0xf0 ? 3 : 4;
+	const uint32_t least = size == 2 ? 0x80 : size == 3 ? 0x800 : 0x10000;
+	uint32_t val = at[0] & (0xffu >> (size + 1));
+
+	*code = at[0];
+	if (at[0] < 0xc0 || at[0] > 0xf4 || len < size) {
+		return 1;
+	}
+	for (size_t i = 1; i < size; ++i) {
+		if ((at[i] & 0xc0) != 0x80) {
+			return 1;
+		}
+		val = val << 6 | (at[i] & 0x3fu);
+	}
+	if (val < least || val > 0x10ffff || (val >= 0xd800 && val < 0xe000)) {
+		return 1;
+	}
+	*code = val;
+
+	return size;
+}
+{%- endif %}
+
 {%- if "strn" in helpers %}
 
 YACE_PP_HELPER int
@@ -160,15 +191,19 @@ yace_pp_strn(struct yace_pp *pp, const char *key, const char *str, size_t len)
 	}
 
 	wrtn += fprintf(pp->stream, "\"");
-	for (size_t i = 0; i < len && str[i]; ++i) {
-		unsigned char chr = (unsigned char)str[i];
+	for (size_t i = 0, size; i < len && str[i]; i += size) {
+		uint32_t chr;
+
+		size = yace_pp_chr(&str[i], len - i, &chr);
+
+		const int control = chr < 0x20 || (chr >= 0x7f && chr < 0xa0);
 
 		if (chr == '"' || chr == '\\') {
-			wrtn += fprintf(pp->stream, "\\%c", chr);
-		} else if (chr < 0x20 || chr == 0x7f) {
-			wrtn += fprintf(pp->stream, "\\u%04x", chr);
+			wrtn += fprintf(pp->stream, "\\%c", (int)chr);
+		} else if (control || (size == 1 && chr >= 0x80) || (chr | 1) == 0xffff) {
+			wrtn += fprintf(pp->stream, "\\u%04x", (unsigned int)chr);
 		} else {
-			wrtn += fprintf(pp->stream, "%c", chr);
+			wrtn += fprintf(pp->stream, "%.*s", (int)size, &str[i]);
 		}
 	}
 	wrtn += fprintf(pp->stream, "\"");

@@ -27,6 +27,7 @@ import ctypes.util
 import enum
 import json as _json
 import os as _os
+import re as _re
 import sys as _sys
 
 _LIBRARY = None
@@ -262,6 +263,19 @@ def _str_out(value):
     return None if value is None else value.decode(errors="replace")
 
 
+def _text(raw):
+    """'raw' decoded for the pretty-printers, a byte that is not UTF-8 as the
+    character of its value"""
+
+    found = ""
+    while True:
+        try:
+            return found + raw.decode()
+        except _builtins.UnicodeDecodeError as err:
+            found += raw[:err.start].decode() + raw[err.start:err.end].decode("latin-1")
+            raw = raw[err.end:]
+
+
 def _str_check(value, func, args):
     """A string returned, decoded"""
 
@@ -280,7 +294,7 @@ def _plain(ctype, value):
     if ctype is ctypes.c_char:
         return value[0]
     if ctype is ctypes.c_char_p:
-        return _str_out(value)
+        return None if value is None else _text(value)
     if ctype is ctypes.c_void_p:
         return None if not value else f"0x{value:x}"
     if ctype in (ctypes.c_float, ctypes.c_double):
@@ -290,7 +304,7 @@ def _plain(ctype, value):
             return None
         if ctype._type_ is ctypes.c_char:
             raw = value if _builtins.isinstance(value, _builtins.bytes) else _builtins.bytes(value)
-            return _str_out(raw.split(b"\0", 1)[0])
+            return _text(raw.split(b"\0", 1)[0])
         return [_plain(ctype._type_, item) for item in value]
     if _builtins.issubclass(ctype, _Record):
         return _Record.to_dict(value, ctypes.sizeof(value))
@@ -368,9 +382,17 @@ def _yaml(data, indent, hexed=None):
             parts = ", ".join(f"{name}: {part:#x}" for name, part in value.items())
             lines.append(f"{'':{indent}}{key}: " + "{" + parts + "}\n")
         elif _builtins.isinstance(value, _builtins.dict):
+def _wide(pair):
+    """The escape in YAML of a character past U+FFFF; 'pair' matches the escape in
+    JSON, two surrogates, which YAML reads as two characters"""
+
+    return f"\\U{_builtins.ord(_json.loads(pair[0].join('""'))):08x}"
+
+
             lines.append(f"{'':{indent}}{key}:\n{_yaml(value, indent + 2, hexed)}")
         else:
-            lines.append(f"{'':{indent}}{key}: {_dump(value, hexed)}\n")
+            text = _re.sub(r"\\ud[89ab]..\\ud[c-f]..", _wide, _dump(value, hexed))
+            lines.append(f"{'':{indent}}{key}: {text}\n")
     return "".join(lines)
 
 
