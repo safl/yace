@@ -25,6 +25,7 @@ import yaml
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from yace import formatter, toolchain
+from yace.ir import decls
 from yace.ir.model import Model, host_abi
 from yace.targets.capi import cgen
 from yace.targets.capi.target import CAPI, comment
@@ -60,7 +61,7 @@ class CPP(Target):
             undefined=StrictUndefined,
             keep_trailing_newline=True,
         )
-        env.filters.update(comment=comment, tag=cgen.tag)
+        env.filters.update(comment=comment, counted=decls.counted, tag=cgen.tag)
         renderer = cppgen.Renderer(model, self.options["std"])
         prefix = cgen.c_ident(model.meta.prefix)
         context = {
