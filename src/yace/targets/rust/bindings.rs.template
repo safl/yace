@@ -64,12 +64,20 @@ mod yace_pp {
 
     pub fn strn(w: &mut dyn Write, chars: &[c_char]) -> io::Result<()> {
         w.write_all(b"\"")?;
-        for &chr in chars.iter().take_while(|&&c| c != 0) {
-            let chr = chr as u8;
-            match chr {
-                b'"' | b'\\' => w.write_all(&[b'\\', chr])?,
-                0..=0x1f | 0x7f => write!(w, "\\u{:04x}", chr)?,
-                _ => w.write_all(&[chr])?,
+        let bytes: Vec<u8> = chars.iter().take_while(|&&c| c != 0).map(|&c| c as u8).collect();
+        for chunk in bytes.utf8_chunks() {
+            for chr in chunk.valid().chars() {
+                match chr {
+                    '"' | '\\' => write!(w, "\\{}", chr)?,
+                    '\0'..='\x1f' | '\x7f'..='\u{9f}' | '\u{fffe}' | '\u{ffff}' => {
+                        write!(w, "\\u{:04x}", chr as u32)?
+                    }
+                    _ => write!(w, "{}", chr)?,
+                }
+            }
+            // A byte that is not UTF-8, as the character of its value
+            for byte in chunk.invalid() {
+                write!(w, "\\u{:04x}", byte)?;
             }
         }
         w.write_all(b"\"")

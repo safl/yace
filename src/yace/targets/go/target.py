@@ -108,21 +108,26 @@ func yaceG(out []byte, value float64) []byte {
 	return strconv.AppendFloat(out, value, 'g', 6, 64)
 }
 
-// yaceStrn appends chars, up to the first NUL, as a JSON string
+// yaceStrn appends chars, up to the first NUL, as a JSON string; a byte that is
+// not UTF-8 is escaped as the character of its value
 func yaceStrn(out []byte, chars []byte) []byte {
 	const hex = "0123456789abcdef"
 	out = append(out, '"')
-	for _, chr := range chars {
-		switch {
-		case chr == 0:
-			return append(out, '"')
-		case chr == '"' || chr == '\\':
-			out = append(out, '\\', chr)
-		case chr < 0x20 || chr == 0x7f:
-			out = append(out, '\\', 'u', '0', '0', hex[chr>>4], hex[chr&0xf])
-		default:
-			out = append(out, chr)
+	for len(chars) > 0 && chars[0] != 0 {
+		chr, size := utf8.DecodeRune(chars)
+		if size == 1 {
+			chr = rune(chars[0])
 		}
+		switch {
+		case chr == '"' || chr == '\\':
+			out = append(out, '\\', byte(chr))
+		case chr < 0x20 || chr >= 0x7f && (size == 1 || chr < 0xa0) || chr|1 == 0xffff:
+			out = append(out, '\\', 'u', hex[chr>>12], hex[chr>>8&0xf])
+			out = append(out, hex[chr>>4&0xf], hex[chr&0xf])
+		default:
+			out = append(out, chars[:size]...)
+		}
+		chars = chars[size:]
 	}
 	return append(out, '"')
 }
@@ -200,12 +205,16 @@ def oneline(text: str) -> str:
     return " ".join(text.split())
 
 
+# The path of each package imported by another path than its name
+PATHS = {"cgo": "runtime/cgo", "utf8": "unicode/utf8"}
+
+
 def imports(lines: List[str]) -> List[str]:
     """Return the packages that the code in 'lines' uses"""
 
     code = "\n".join(line for line in lines if not line.lstrip().startswith("//"))
     code = re.sub(r'"(?:[^"\\\n]|\\.)*"', '""', code)
-    found = {"runtime/cgo" if name == "cgo" else name for name in ggen.IMPORTS}
+    found = {PATHS.get(name, name) for name in ggen.IMPORTS}
     return sorted(
         name for name in found - {"C"} if re.search(rf"\b{name.split('/')[-1]}\.", code)
     )

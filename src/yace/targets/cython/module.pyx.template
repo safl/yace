@@ -47,6 +47,7 @@ import enum
 import itertools as _itertools
 import json as _json
 import os as _os
+import re as _re
 import sys as _sys
 
 
@@ -426,6 +427,19 @@ cdef char _char_in(object value) except? -1:
     return <char><unsigned char>value
 
 
+def _text(raw):
+    """Return 'raw' decoded for the pretty-printers, a byte that is not UTF-8 as
+    the character of its value"""
+
+    found = ""
+    while True:
+        try:
+            return found + raw.decode()
+        except UnicodeDecodeError as err:
+            found += raw[:err.start].decode() + raw[err.start:err.end].decode("latin-1")
+            raw = raw[err.end:]
+
+
 def _plain(value, kind=None):
     """Return 'value', of a field printed as 'kind', as the plain value that
     the pretty-printers print"""
@@ -435,7 +449,7 @@ def _plain(value, kind=None):
     if isinstance(value, bytes):
         if kind == "char":
             return value[0]
-        return value.split(b"\0", 1)[0].decode(errors="replace")
+        return _text(value.split(b"\0", 1)[0])
     if isinstance(value, memoryview):
         value = value.tolist()
     if isinstance(value, (list, tuple)):
@@ -465,6 +479,13 @@ def _dump(value, hexed):
     return hexed.format(value)
 
 
+def _wide(pair):
+    """The escape in YAML of a character past U+FFFF; 'pair' matches the escape in
+    JSON, two surrogates, which YAML reads as two characters"""
+
+    return f"\\U{ord(_json.loads(pair[0].join('""'))):08x}"
+
+
 def _yaml(data, indent, hexed=None):
     lines = []
     for key, value in data.items():
@@ -474,7 +495,8 @@ def _yaml(data, indent, hexed=None):
         elif isinstance(value, dict):
             lines.append(f"{'':{indent}}{key}:\n{_yaml(value, indent + 2, hexed)}")
         else:
-            lines.append(f"{'':{indent}}{key}: {_dump(value, hexed)}\n")
+            text = _re.sub(r"\\ud[89ab]..\\ud[c-f]..", _wide, _dump(value, hexed))
+            lines.append(f"{'':{indent}}{key}: {text}\n")
     return "".join(lines)
 
 

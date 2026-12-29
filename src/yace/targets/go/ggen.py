@@ -96,6 +96,7 @@ IMPORTS = {
     "runtime",
     "strconv",
     "syscall",
+    "utf8",
     "unsafe",
 }
 

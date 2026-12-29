@@ -1026,7 +1026,7 @@ class Renderer(object):
             and isinstance(self.resolve(typ.to), types.Builtin)
             and self.resolve(typ.to).name == "char"
         ):
-            get = [f"return _str_out({member})"]
+            get = [f"return None if {member} == NULL else _text(<bytes>{member})"]
             # _str_in() and _cstr() may raise, so they run before _yace_keep()
             # drops the string set earlier
             put = [
