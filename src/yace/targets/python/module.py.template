@@ -328,8 +328,8 @@ def _length(record, nbytes):
 
     cls = _builtins.type(record)
     if cls._yace_sized:
-        name, unit = cls._yace_sized
-        size = _builtins.getattr(record, name) * unit
+        names, unit, added = cls._yace_sized
+        size = _builtins.sum(_builtins.getattr(record, name) for name in names) * unit + added
         return 0 if size < ctypes.sizeof(cls) else _builtins.min(size, nbytes)
     if not cls._yace_counted:
         return ctypes.sizeof(cls)
@@ -354,11 +354,18 @@ def _entries(record, nbytes):
         if not count:
             return "" if elem is ctypes.c_char else []
         return _plain(elem * count, (elem * count).from_address(at))
+    return _walk(entry, at, room, count)
+
+
+def _walk(entry, at, room, count=None, end=None):
+    """The entries of type 'entry' in the 'room' bytes at the address 'at', as
+    plain values: 'count' of them, or those before one whose 'end' is 0"""
+
     found = []
-    while _builtins.len(found) < count and room >= ctypes.sizeof(entry):
+    while (count is None or _builtins.len(found) < count) and room >= ctypes.sizeof(entry):
         item = entry.from_address(at)
         size = _length(item, room)
-        if not size:
+        if not size or (end and not _builtins.getattr(item, end)):
             break
         found.append(_Record.to_dict(item, size))
         at, room = at + size, room - size
@@ -426,7 +433,8 @@ class _Record(object):
     _yace_masks = {}  # the parts of each field of bits: name, mask and shift
     _yace_enums = {}  # the enum of each field typed as one
     _yace_reserved = ()  # the fields that are not printed
-    _yace_sized = ()  # the field that holds the size, and its unit in bytes
+    _yace_sized = ()  # the fields whose sum is the size, their unit, and the bytes added
+    _yace_ended = {}  # the entry of each array that ends at one, and its field that is 0
     _yace_counted = ()  # the flexible array, its length, 1 if 0's based, its entry
     _yace_attrs = {}  # the attribute of each field that Python cannot spell
 
@@ -443,6 +451,11 @@ class _Record(object):
                 continue  # a padding bit-field, or reserved
             if cls._yace_counted and name == cls._yace_counted[0]:
                 found[name] = None if nbytes is None else _entries(self, nbytes)
+                continue
+            if name in cls._yace_ended:
+                entry, end = cls._yace_ended[name]
+                at = ctypes.addressof(self) + _builtins.getattr(cls, name).offset
+                found[name] = _walk(entry, at, ctypes.sizeof(ctype), end=end)
                 continue
             value = _plain(ctype, _builtins.getattr(self, name))
             if name in cls._yace_masks:
@@ -580,7 +593,15 @@ class {{ namer(record.name) }}(ctypes.{{ "Union" if record | is_union else "Stru
     _yace_reserved = ({% for name in reserved %}"{{ name }}", {% endfor %})
 {%- endif %}
 {%- if record.sized is defined and record.sized %}
-    _yace_sized = ("{{ record.sized }}", {{ record.unit }})
+    _yace_sized = ({{ record.sized }}, {{ record.unit }}, {{ record.added }})
+{%- endif %}
+{%- set ended = record.fields | selectattr("end") | list %}
+{%- if ended %}
+    _yace_ended = {
+{%- for field in ended %}
+        "{{ field.name }}": ({{ namer(field.entry) }}, "{{ field.end }}"),
+{%- endfor %}
+    }
 {%- endif %}
 {%- set array = record | counted %}
 {%- if array %}

@@ -67,7 +67,8 @@ def record_doc(record):
     if not getattr(record, "sized", None):
         return record.doc
     unit = f",{record.unit}" if record.unit > 1 else ""
-    text = f"@size_at{{{record.sized}{unit}}}"
+    total = "+".join(record.sized + [str(record.added)] * bool(record.added))
+    text = f"@size_at{{{total}{unit}}}"
     found = [part for part in (record.doc.description, text) if part]
     return record.doc.model_copy(update={"description": "\n\n".join(found)})
 

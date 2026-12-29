@@ -21,13 +21,14 @@ PARAM_TAGS = ("param", "recparam", "arrparam")
 # Inline commands naming the parameter of a size, length or count: @len_at{n}
 REFERENCES = ("nbytes_at", "len_at", "nwritten_at")
 REFERENCE = re.compile(r"\s*[@\\](%s)\{([^}]*)\}" % "|".join(REFERENCES))
-# Inline commands of a flexible array member: the member holding its length, or the
-# index of its last entry, and the record its bytes are entries of
-MEMBER_COMMANDS = ("len_at", "last_at", "entry")
+# Inline commands of an array member: the member holding its length, or the index of its
+# last entry; the member of an entry that is 0 at its end; and the record its bytes are
+# entries of
+MEMBER_COMMANDS = ("len_at", "last_at", "end_at", "entry")
 MEMBER_COMMAND = re.compile(r"\s*[@\\](%s)\{([^}]*)\}" % "|".join(MEMBER_COMMANDS))
 
-# Inline command of a struct: the member holding its size with what follows it, and
-# the number of bytes that the size counts in, 1 where it is not given
+# Inline command of a struct: the members whose sum is its size with what follows it,
+# with a number of bytes added, or with the number of bytes that they count in
 RECORD_COMMANDS = ("size_at",)
 RECORD_COMMAND = re.compile(r"\s*[@\\](%s)\{([^}]*)\}" % "|".join(RECORD_COMMANDS))
 
