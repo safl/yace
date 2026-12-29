@@ -16,6 +16,20 @@ and adds the `## X.Y.Z` section to this file. When it lands on `main`,
 request's checks tested, publishes it to PyPI, tags it, and creates the GitHub
 release. Release tags are not pushed by hand.
 
+## 0.17.0
+
+`@size_at` takes a size that is a sum: `@size_at{header_len+data_len+3}` in the
+comment of a struct names the members to add and a number of bytes that none of
+them counts. A tag has either such a number or a unit.
+
+`@end_at{member}` in the comment of an array of `uint8_t` of a fixed length, beside
+`@entry{struct foo_ident}`, says that the array holds entries and ends at the
+entry whose `member` is 0, or where the array ends. The C, Python and Rust
+printers print the entries, and the other targets print the bytes, as before. The
+printers of a struct with such an array take no number of bytes.
+
+In the IR, `sized` of a struct is a list of members, and a struct has `added`.
+
 ## 0.16.0
 
 A struct can say which of its members holds its size, where more bytes follow
