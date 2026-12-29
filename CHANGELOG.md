@@ -16,6 +16,24 @@ and adds the `## X.Y.Z` section to this file. When it lands on `main`,
 request's checks tested, publishes it to PyPI, tags it, and creates the GitHub
 release. Release tags are not pushed by hand.
 
+## 0.16.0
+
+A struct can say which of its members holds its size, where more bytes follow
+it than its declaration has: `@size_at{member}` in the comment of the struct
+names the member, and `@size_at{member,4}` one that counts in units of 4 bytes.
+The C, Python and Rust printers use the size to find the next `@entry` of an
+array, print nothing past the size of an entry, and stop at an entry whose size
+is less than that of the struct. `@size_at` in any other comment is reported by
+the annotation rule.
+
+The pretty-printers of every target print valid YAML and JSON for a string with
+bytes that are not UTF-8, such as the serial number of a drive. They keep valid
+UTF-8 and print any other byte as `\u00XX`, so the byte 0xE9 reads back as the
+character U+00E9. Before, the C, C++, Rust, Zig and Go printers wrote the byte
+unchanged, and Python and Cython printed U+FFFD for it. An attribute of the
+Cython module for a `const char *` member decodes such a byte the same way. The
+YAML of Python and Cython writes a character past U+FFFF as one escape.
+
 ## 0.15.0
 
 `@reserved`, anywhere in the comment of a member of a record, says that the
