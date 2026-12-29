@@ -34,7 +34,12 @@ main(int argc, char **argv)
 {%- for record in complete %}
 
 	{
+{%- if record | counted %}
+		// Static, as clang rejects an initializer of a flexible array
+		static {{ record | tag }} ::{{ record.name }} obj;
+{%- else %}
 		{{ record | tag }} ::{{ record.name }} obj{};
+{%- endif %}
 
 		if (json) {
 			std::cout << {{ ns }}::json(obj);
