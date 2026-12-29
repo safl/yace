@@ -278,7 +278,7 @@ impl {{ name }} {
     }
 {% endif %}
 {%- if record.name in variable %}
-    /// The size of the record with its entries, at most 'nbytes'
+    /// The size of the record with {{ "what follows it" if record.sized else "its entries" }}, at most 'nbytes'{{ "; 0 where it is less than the struct" if record.sized }}
     fn yace_len(&self, nbytes: usize) -> usize {
 {%- for line in printer.length(record) %}
         {{ line }}

@@ -199,6 +199,28 @@ and name the struct of the entries with ``@entry``::
 The struct is packed, since an entry may start at any byte, and is defined before
 the record. Its own array has no ``@entry``.
 
+Where an entry has a member that holds the size of the entry, name the member with
+``@size_at`` in the comment of the struct. The next entry then starts that many
+bytes further on, also where bytes that the struct does not declare, such as vendor
+specific data, end the entry::
+
+  /**
+   * A descriptor
+   *
+   * @size_at{size}
+   */
+  struct __attribute__((packed)) foo_desc {
+	uint16_t size;             ///< Size of the descriptor, in bytes
+	uint16_t nranges;          ///< Number of ranges
+	struct foo_range ranges[]; ///< The ranges @len_at{nranges}
+  };
+
+The size counts from the start of the struct. For a size in another unit than bytes,
+give the number of bytes in the unit, as ``@size_at{size,4}`` for a size in dwords.
+The member is an unsigned integer of the struct. The printers print no entry past
+the size of the descriptor, and stop at a descriptor whose size is less than that of
+the struct.
+
 The printers of such a record take the number of bytes at hand, and print as many
 entries as the length says and as the bytes hold. In C, ``foo_log_pr(obj, nbytes,
 opts)`` takes the size of the record with its entries. In Python, ``pr()``,

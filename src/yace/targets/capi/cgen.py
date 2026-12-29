@@ -379,9 +379,10 @@ class Printer(object):
             counted = decls.counted(entry)
             size = (
                 f"yace_pp_len_{entry.name}(entry, room)"
-                if counted
+                if counted or entry.sized
                 else "sizeof(*entry)"
             )
+            stop = ["\t\tif (!size) {", "\t\t\tbreak;", "\t\t}"]
             most = "<=" if field.last else "<"
             return [
                 "{",
@@ -395,6 +396,7 @@ class Printer(object):
                 f"\t\tconst {spelled} *entry = (const {spelled} *)at;",
                 f"\t\tconst size_t size = {size};",
                 "",
+                *(stop if entry.sized else []),
                 "\t\twrtn += yace_pp_nest(&l0, NULL);",
                 f"\t\twrtn += yace_pp_rec_{entry.name}(l0, entry"
                 f"{', size' if counted else ''});",
@@ -442,9 +444,12 @@ class Printer(object):
 
 
 def variable(model: Model) -> set:
-    """The names of the records with a counted array that are themselves the
-    entries of another record's, so that the printers need their size"""
+    """The names of the records whose size varies, by a counted array or as
+    @size_at says, that are the entries of another record's array, so that the
+    printers need their size"""
 
     records = [e for e in model.entities if isinstance(e, decls.RECORDS)]
     entries = {f.entry for r in records for f in [decls.counted(r)] if f and f.entry}
-    return {r.name for r in records if r.name in entries and decls.counted(r)}
+    return {
+        r.name for r in records if r.name in entries and (r.sized or decls.counted(r))
+    }

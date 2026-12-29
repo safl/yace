@@ -67,6 +67,14 @@ comment of the function:
   its types, which may be outside the C subset, such as the ``FILE *`` of a
   printer. The tag takes no text.
 
+This is of a struct, not of a function:
+
+``@size_at{member}``, ``@size_at{member,unit}``
+  In the comment of a struct: its unsigned integer ``member`` holds the size of
+  the struct with what follows it in memory, in bytes, or in units of ``unit``
+  bytes, as ``@size_at{length,4}`` for a size in dwords. Where the struct is the
+  ``@entry`` of an array, the next entry starts that many bytes further on.
+
 These are of a member of a record, not of a function:
 
 ``@len_at{member}``, ``@last_at{member}``
@@ -103,7 +111,7 @@ address. The other parameters of ``<stem>_free``, ``<stem>_realloc`` and
 from typing import Callable, Dict, Iterable, List, Optional, cast
 
 from . import decls, types
-from .doc import DIRECTIONS
+from .doc import DIRECTIONS, RECORD_COMMANDS
 
 # The static inline function that passes the size has the name without the suffix
 SIZED = "_sized"
@@ -455,9 +463,14 @@ class Semantics(object):
         self.buffers(cursors)
 
     def entries(self, record, cursor):
-        """Check @len_at, @last_at and @entry of the members of 'record', and
-        drop those that do not fit"""
+        """Check @size_at of 'record', and @len_at, @last_at and @entry of its
+        members, and drop those that do not fit"""
 
+        if getattr(record, "sized", None) is not None:
+            problem = self.unsized(record)
+            if problem:
+                self.report("annotation", f"'{record.name}' {problem}", cursor)
+                record.sized, record.unit = None, 1
         for field in record.fields:
             if field.length is None and field.entry is None:
                 continue
@@ -467,6 +480,16 @@ class Semantics(object):
                     "annotation", f"'{record.name}.{field.name}' {problem}", cursor
                 )
                 field.length, field.last, field.entry = None, False, None
+
+    def unsized(self, record) -> Optional[str]:
+        """Why the @size_at of the struct 'record' does not fit, or None"""
+
+        size = next((f for f in record.fields if f.name == record.sized), None)
+        if size is None:
+            return f"has @size_at, which names '{record.sized}', no member of it"
+        if size.bits is not None or not is_integer(size.typ, UNSIGNED):
+            return f"has @size_at, but '{size.name}' is not an unsigned integer"
+        return None
 
     def uncounted(self, record, field) -> Optional[str]:
         """Why the tags of the member 'field' do not fit, or None; an @entry
@@ -520,9 +543,12 @@ class Semantics(object):
             found += [f"@arrparam {n}" for n in doc.arrays]
             found += [f"@recparam {n}" for n in doc.records]
             for text in found:
+                where = "function"
+                if text[1:].startswith(RECORD_COMMANDS):
+                    where = "struct with members, or is given twice"
                 self.report(
                     "annotation",
-                    f"'{name}': {text} is in the comment of no function",
+                    f"'{name}': {text} is in the comment of no {where}",
                     cursor,
                 )
         others = [entity, *(getattr(entity, "members", None) or [])]

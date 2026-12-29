@@ -127,6 +127,10 @@ class Struct(Node):
     size: Optional[int] = None  # bytes
     align: Optional[int] = None  # bytes
     packed: bool = False
+    # The member that holds the size of the struct with what follows it, as a number
+    # of 'unit' bytes
+    sized: Optional[str] = None
+    unit: int = 1
     # The typedef that names the type, when it is anonymous
     spelled: str = ""
     doc: Doc = Doc()

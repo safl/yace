@@ -61,6 +61,17 @@ def comment(text: str) -> str:
     return text.replace("/*", "/ *").replace("*/", "* /")
 
 
+def record_doc(record):
+    """The doc of 'record', with its @size_at as the last paragraph"""
+
+    if not getattr(record, "sized", None):
+        return record.doc
+    unit = f",{record.unit}" if record.unit > 1 else ""
+    text = f"@size_at{{{record.sized}{unit}}}"
+    found = [part for part in (record.doc.description, text) if part]
+    return record.doc.model_copy(update={"description": "\n\n".join(found)})
+
+
 def docblock(doc, indent: str = "", params: Sequence[decls.Param] = ()) -> str:
     """'doc' as a wrapped Doxygen comment, or '' when 'doc' is empty; 'params'
     are the parameters of the function documented"""
@@ -180,6 +191,7 @@ class CAPI(Target):
             comment=comment,
             decl=cgen.decl,
             docblock=docblock,
+            record_doc=record_doc,
             define_value=define_value,
             field_decl=cgen.field_decl,
             signature=cgen.signature,

@@ -359,10 +359,24 @@ yace_pp_tail(struct yace_pp *pp)
 {%- set type = (record | tag) ~ " " ~ record.name %}
 {%- if record.name in variable %}
 
+{% if record.sized -%}
+/* The size of 'obj' that its '{{ record.sized }}' gives, at most 'nbytes', or 0 where that
+   is less than the struct */
+{%- else -%}
 /* The size of 'obj' with its entries, or 'nbytes' where they do not fit in it */
+{%- endif %}
 {{ static }} size_t
 yace_pp_len_{{ record.name }}(const {{ type }} *obj, size_t nbytes)
 {
+{%- if record.sized %}
+	if (obj->{{ record.sized }} > nbytes{{ " / " ~ record.unit if record.unit > 1 }}) {
+		return nbytes;
+	}
+
+	const size_t size = (size_t)obj->{{ record.sized }}{{ " * " ~ record.unit if record.unit > 1 }};
+
+	return size < sizeof(*obj) ? 0 : size;
+{%- else %}
 	const size_t head = offsetof({{ type }}, {{ array.name }});
 	const size_t size = sizeof(obj->{{ array.name }}[0]);
 
@@ -371,6 +385,7 @@ yace_pp_len_{{ record.name }}(const {{ type }} *obj, size_t nbytes)
 	}
 
 	return head + ((size_t)obj->{{ array.length }}{{ " + 1" if array.last }}) * size;
+{%- endif %}
 }
 {%- endif %}
 
