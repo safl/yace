@@ -16,6 +16,14 @@ and adds the `## X.Y.Z` section to this file. When it lands on `main`,
 request's checks tested, publishes it to PyPI, tags it, and creates the GitHub
 release. Release tags are not pushed by hand.
 
+## 0.17.1
+
+The code that yace generates is licensed under BSD-3-Clause. This covers
+everything that yace copies from its own source into a generated file. What a
+generated file takes from your header keeps the license of your header, and yace
+itself stays under GPL-2.0-only. The README and the documentation say so, and the
+package includes the text of BSD-3-Clause. The generated code is unchanged.
+
 ## 0.17.0
 
 `@size_at` takes a size that is a sum: `@size_at{header_len+data_len+3}` in the
